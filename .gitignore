@@ -1,0 +1,19 @@
+# Secrets et configuration locale
+.env
+
+# Base de données SQLite locale (jamais versionnée)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backend/data/
+
+# Binaires compilés
+secutrack
+secutrack.exe
+backend/secutrack
+
+# Divers OS / éditeur
+.DS_Store
+Thumbs.db
+.vscode/
