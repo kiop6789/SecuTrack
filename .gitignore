@@ -13,6 +13,9 @@ secutrack
 secutrack.exe
 backend/secutrack
 
+# Caches Go locaux (environnement de travail)
+.cache/
+
 # Divers OS / éditeur
 .DS_Store
 Thumbs.db
