@@ -38,6 +38,14 @@
         <p class="stat-label"><span class="dot dot-resolu"></span>Résolu</p>
         <p class="stat-value" data-status-count="Résolu">0</p>
       </article>
+      <article class="stat">
+        <p class="stat-label"><span class="dot dot-critique"></span>En retard</p>
+        <p class="stat-value" data-stat="overdue">0</p>
+      </article>
+      <article class="stat stat-wide">
+        <p class="stat-label">Répartition par catégorie</p>
+        <ul class="bars" id="category-bars"></ul>
+      </article>
     </section>
 
     <section class="panel" aria-labelledby="list-title">
@@ -56,6 +64,37 @@
 
       <div class="alert" id="alert" role="alert" hidden></div>
 
+      <form class="filters" id="filters" role="search" aria-label="Filtrer les incidents">
+        <div class="field field-search">
+          <label for="filter-q">Recherche</label>
+          <input id="filter-q" type="search" placeholder="Titre ou description" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="filter-status">Statut</label>
+          <select id="filter-status"><option value="">Tous</option></select>
+        </div>
+        <div class="field">
+          <label for="filter-priority">Priorité</label>
+          <select id="filter-priority"><option value="">Toutes</option></select>
+        </div>
+        <div class="field">
+          <label for="filter-category">Catégorie</label>
+          <select id="filter-category"><option value="">Toutes</option></select>
+        </div>
+        <div class="field">
+          <label for="filter-from">Du</label>
+          <input id="filter-from" type="date">
+        </div>
+        <div class="field">
+          <label for="filter-to">Au</label>
+          <input id="filter-to" type="date">
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-primary" type="submit">Filtrer</button>
+          <button class="btn btn-ghost" type="button" id="filter-reset">Réinitialiser</button>
+        </div>
+      </form>
+
       <div class="table-wrap">
         <table class="table">
           <thead>
@@ -65,6 +104,7 @@
               <th scope="col">Priorité</th>
               <th scope="col">Statut</th>
               <th scope="col">Créé le</th>
+              <th scope="col">Délai</th>
               <th scope="col"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>

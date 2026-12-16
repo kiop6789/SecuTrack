@@ -14,6 +14,12 @@ const CATEGORIES = ['Réseau', 'Matériel', 'Compte', 'Application', 'Sécurité
 const PRIORITIES = ['Basse', 'Moyenne', 'Haute', 'Critique'];
 const STATUSES = ['Ouvert', 'En cours', 'Résolu'];
 
+// Règle de suivi (SLA) : un incident Haute ou Critique doit être résolu en 1 h.
+// La date limite est dérivée de createdAt (en base), donc elle survit à un
+// rechargement de la page : rien n'est stocké dans le navigateur.
+const SLA_MINUTES = 60;
+const SLA_PRIORITIES = ['Haute', 'Critique'];
+
 // Correspondance valeur -> suffixe de classe CSS (une valeur inconnue tombe
 // sur le style neutre, sans casser l'affichage).
 const PRIORITY_CLASS = { Basse: 'basse', Moyenne: 'moyenne', Haute: 'haute', Critique: 'critique' };
@@ -39,6 +45,16 @@ const els = {
   statNodes: collect('[data-status-count]'),
   priorityNodes: collect('[data-priority-count]'),
   totalNode: document.querySelector('[data-stat="total"]'),
+  overdueNode: document.querySelector('[data-stat="overdue"]'),
+  categoryBars: document.getElementById('category-bars'),
+  filters: document.getElementById('filters'),
+  filterQ: document.getElementById('filter-q'),
+  filterStatus: document.getElementById('filter-status'),
+  filterPriority: document.getElementById('filter-priority'),
+  filterCategory: document.getElementById('filter-category'),
+  filterFrom: document.getElementById('filter-from'),
+  filterTo: document.getElementById('filter-to'),
+  filterReset: document.getElementById('filter-reset'),
 };
 
 function collect(selector) {
@@ -51,6 +67,8 @@ function collect(selector) {
 
 let editingId = null;   // null = création, sinon id de l'incident modifié
 let deleting = null;    // id de l'incident à supprimer
+let allIncidents = [];  // liste complète : alimente les indicateurs du tableau de bord
+let hasActiveFilters = false;
 
 // ---------- Accès à l'API ----------
 
@@ -90,17 +108,23 @@ async function request(url, options = {}) {
 
 async function load() {
   try {
-    const incidents = await request(API);
-    render(incidents);
+    const all = await request(API);
+    const params = buildFilterQuery();
+    hasActiveFilters = [...params.keys()].length > 0;
+    // Le tableau de bord reste calculé sur TOUS les incidents ; seul le
+    // tableau est restreint par les filtres.
+    const filtered = hasActiveFilters ? await request(`${API}?${params}`) : all;
+    allIncidents = all;
+    render(all, filtered);
     hideAlert();
   } catch (err) {
     showAlert(err.message);
   }
 }
 
-function render(incidents) {
-  renderDashboard(incidents);
-  renderList(incidents);
+function render(all, filtered) {
+  renderDashboard(all);
+  renderList(filtered);
 }
 
 function renderDashboard(incidents) {
@@ -112,6 +136,38 @@ function renderDashboard(incidents) {
   for (const [priority, node] of els.priorityNodes) {
     node.textContent = String(countBy(incidents, 'priority', priority));
   }
+  els.overdueNode.textContent = String(incidents.filter(isOverdue).length);
+  renderCategoryBars(incidents);
+}
+
+function renderCategoryBars(incidents) {
+  els.categoryBars.replaceChildren();
+  const counts = CATEGORIES.map((category) => countBy(incidents, 'category', category));
+  const max = Math.max(1, ...counts);
+
+  CATEGORIES.forEach((category, index) => {
+    const li = document.createElement('li');
+    li.className = 'bar-row';
+
+    const label = document.createElement('span');
+    label.className = 'bar-label';
+    label.textContent = category;
+
+    const track = document.createElement('span');
+    track.className = 'bar-track';
+    const fill = document.createElement('span');
+    fill.className = 'bar-fill';
+    // Largeur calculée à partir d'un entier : aucune donnée utilisateur ici.
+    fill.style.width = `${Math.round((counts[index] / max) * 100)}%`;
+    track.append(fill);
+
+    const value = document.createElement('span');
+    value.className = 'bar-value';
+    value.textContent = String(counts[index]);
+
+    li.append(label, track, value);
+    els.categoryBars.append(li);
+  });
 }
 
 function countBy(incidents, field, value) {
@@ -121,14 +177,65 @@ function countBy(incidents, field, value) {
 function renderList(incidents) {
   els.tbody.replaceChildren(); // vide le tableau sans innerHTML
   els.empty.hidden = incidents.length > 0;
+  els.empty.textContent = hasActiveFilters
+    ? 'Aucun incident ne correspond aux filtres.'
+    : 'Aucun incident enregistré pour le moment.';
+
+  const suffix = hasActiveFilters ? ' (filtre actif)' : '';
   els.listCount.textContent =
     incidents.length === 0
-      ? 'Aucun incident'
-      : `${incidents.length} incident${incidents.length > 1 ? 's' : ''} — les plus récents en premier`;
+      ? `Aucun incident${suffix}`
+      : `${incidents.length} incident${incidents.length > 1 ? 's' : ''}${suffix} — les plus récents en premier`;
 
   for (const incident of incidents) {
     els.tbody.append(buildRow(incident));
   }
+}
+
+// ---------- Filtres ----------
+
+function buildFilterQuery() {
+  const params = new URLSearchParams();
+  const q = els.filterQ.value.trim();
+  if (q) params.set('q', q);
+  if (els.filterStatus.value) params.set('status', els.filterStatus.value);
+  if (els.filterPriority.value) params.set('priority', els.filterPriority.value);
+  if (els.filterCategory.value) params.set('category', els.filterCategory.value);
+  if (els.filterFrom.value) params.set('from', els.filterFrom.value);
+  if (els.filterTo.value) params.set('to', els.filterTo.value);
+  return params;
+}
+
+// ---------- Délai de résolution (compte à rebours) ----------
+
+function deadlineOf(incident) {
+  return new Date(new Date(incident.createdAt).getTime() + SLA_MINUTES * 60 * 1000);
+}
+
+function isOverdue(incident) {
+  if (incident.status === 'Résolu') return false;
+  if (!SLA_PRIORITIES.includes(incident.priority)) return false;
+  return Date.now() > deadlineOf(incident).getTime();
+}
+
+function formatRemaining(ms) {
+  if (ms <= 0) return 'Dépassé';
+  const total = Math.floor(ms / 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+// Appelée chaque seconde : met à jour les textes sans reconstruire le tableau.
+function updateCountdowns() {
+  for (const node of document.querySelectorAll('[data-deadline]')) {
+    const remaining = new Date(node.dataset.deadline).getTime() - Date.now();
+    node.textContent = formatRemaining(remaining);
+    node.classList.toggle('overdue', remaining <= 0);
+  }
+  els.overdueNode.textContent = String(allIncidents.filter(isOverdue).length);
 }
 
 // Construit une <tr> uniquement avec des API DOM sûres.
@@ -159,7 +266,22 @@ function buildRow(incident) {
   const tdDate = cell(new Date(incident.createdAt), 'col-date');
   tr.append(tdDate);
 
-  // Colonne 6 : actions
+  // Colonne 6 : délai (compte à rebours pour Haute/Critique non résolus)
+  const tdDelay = document.createElement('td');
+  tdDelay.className = 'col-delay';
+  if (SLA_PRIORITIES.includes(incident.priority) && incident.status !== 'Résolu') {
+    const countdown = document.createElement('span');
+    countdown.className = 'countdown';
+    countdown.dataset.deadline = deadlineOf(incident).toISOString();
+    countdown.textContent = formatRemaining(deadlineOf(incident).getTime() - Date.now());
+    if (isOverdue(incident)) countdown.classList.add('overdue');
+    tdDelay.append(countdown);
+  } else {
+    tdDelay.textContent = '—';
+  }
+  tr.append(tdDelay);
+
+  // Colonne 7 : actions
   const tdActions = document.createElement('td');
   tdActions.className = 'actions';
 
@@ -350,6 +472,19 @@ function init() {
   fillSelect(f.priority, PRIORITIES);
   fillSelect(f.status, STATUSES);
 
+  fillSelect(els.filterStatus, STATUSES);
+  fillSelect(els.filterPriority, PRIORITIES);
+  fillSelect(els.filterCategory, CATEGORIES);
+
+  els.filters.addEventListener('submit', (event) => {
+    event.preventDefault();
+    load();
+  });
+  els.filterReset.addEventListener('click', () => {
+    els.filters.reset();
+    load();
+  });
+
   els.btnNew.addEventListener('click', () => openForm());
   els.form.addEventListener('submit', submitForm);
   els.form.querySelector('[data-close-form]').addEventListener('click', closeForm);
@@ -365,6 +500,7 @@ function init() {
   els.deleteDialog.addEventListener('close', () => { deleting = null; });
 
   load();
+  setInterval(updateCountdowns, 1000);
 }
 
 init();

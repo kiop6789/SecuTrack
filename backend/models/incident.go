@@ -80,13 +80,13 @@ func (in *Incident) Validate() error {
 		errs["description"] = fmt.Sprintf("%d caractères maximum", MaxDescriptionLength)
 	}
 
-	if !contains(Categories, in.Category) {
+	if !Contains(Categories, in.Category) {
 		errs["category"] = "valeur autorisée : " + strings.Join(Categories, ", ")
 	}
-	if !contains(Priorities, in.Priority) {
+	if !Contains(Priorities, in.Priority) {
 		errs["priority"] = "valeur autorisée : " + strings.Join(Priorities, ", ")
 	}
-	if !contains(Statuses, in.Status) {
+	if !Contains(Statuses, in.Status) {
 		errs["status"] = "valeur autorisée : " + strings.Join(Statuses, ", ")
 	}
 
@@ -96,7 +96,9 @@ func (in *Incident) Validate() error {
 	return nil
 }
 
-func contains(list []string, value string) bool {
+// Contains indique si value appartient à une liste fermée. Exposé car les
+// handlers l'utilisent aussi pour valider les filtres de la liste.
+func Contains(list []string, value string) bool {
 	for _, v := range list {
 		if v == value {
 			return true

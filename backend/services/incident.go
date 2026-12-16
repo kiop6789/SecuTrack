@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kiop6789/SecuTrack/backend/models"
@@ -31,11 +32,62 @@ func NewIncidentService(db *sql.DB) *IncidentService {
 // columns évite de répéter la liste des colonnes, et donc les oublis.
 const columns = `id, title, description, category, priority, status, created_at`
 
-// List renvoie tous les incidents, les plus récents d'abord.
-func (s *IncidentService) List(ctx context.Context) ([]models.Incident, error) {
-	// Aucune concaténation de valeur ici : la requête est une constante.
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+columns+` FROM incidents ORDER BY created_at DESC, id DESC`)
+// ListFilter restreint la liste. Un champ vide (ou une date nulle) est ignoré,
+// ce qui permet de combiner librement les critères.
+type ListFilter struct {
+	Status   string
+	Priority string
+	Category string
+	From     time.Time // borne incluse, si non nulle
+	To       time.Time // borne incluse, si non nulle
+	Query    string    // recherche dans le titre et la description
+}
+
+// List renvoie les incidents correspondant au filtre, les plus récents d'abord.
+func (s *IncidentService) List(ctx context.Context, f ListFilter) ([]models.Incident, error) {
+	// Les fragments SQL sont des constantes ; seules les VALEURS passent par
+	// des "?" paramétrés. On peut donc concaténer la structure, jamais les
+	// données saisies par l'utilisateur.
+	query := `SELECT ` + columns + ` FROM incidents`
+	var (
+		conds []string
+		args  []any
+	)
+
+	if f.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, f.Status)
+	}
+	if f.Priority != "" {
+		conds = append(conds, "priority = ?")
+		args = append(args, f.Priority)
+	}
+	if f.Category != "" {
+		conds = append(conds, "category = ?")
+		args = append(args, f.Category)
+	}
+	if !f.From.IsZero() {
+		conds = append(conds, "created_at >= ?")
+		args = append(args, f.From.UTC().Format(timeLayout))
+	}
+	if !f.To.IsZero() {
+		conds = append(conds, "created_at <= ?")
+		args = append(args, f.To.UTC().Format(timeLayout))
+	}
+	if f.Query != "" {
+		// ESCAPE '\' : les jokers % et _ saisis par l'utilisateur sont
+		// neutralisés, sinon "100%" ou "a_b" deviendraient des motifs.
+		conds = append(conds, `(title LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`)
+		pattern := "%" + escapeLike(f.Query) + "%"
+		args = append(args, pattern, pattern)
+	}
+
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	query += " ORDER BY created_at DESC, id DESC"
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("liste des incidents : %w", err)
 	}
@@ -58,6 +110,12 @@ func (s *IncidentService) List(ctx context.Context) ([]models.Incident, error) {
 		return nil, fmt.Errorf("parcours des incidents : %w", err)
 	}
 	return list, nil
+}
+
+// escapeLike neutralise les jokers SQL LIKE (\ , % et _).
+func escapeLike(value string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(value)
 }
 
 // Get renvoie un incident par son id, ou ErrNotFound.
