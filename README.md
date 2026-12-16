@@ -527,7 +527,61 @@ docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
 
-## 12. Captures d'écran
+## 12. Utilisation de l'IA
+
+L'IA réellement utilisée est un assistant de code (modèle DeepSeek) dans
+**DeepSeek Harness**, pas Claude. Le détail complet (prompts, décisions, erreurs)
+est dans [`JOURNAL_IA.md`](JOURNAL_IA.md) ; voici l'essentiel.
+
+**Prompts utiles**
+
+1. Le cahier des charges initial (rôle d'encadrant technique, stack imposée,
+   barème, consigne « ne génère pas tout le projet en une réponse ») — il a cadré
+   la démarche : une étape à la fois, une question de conception par étape, un
+   test réel avant de continuer.
+2. « Les plus récents d'abord (ORDER BY date DESC), afin de consulter immédiatement
+   les incidents les plus récents et de faciliter le suivi des événements en cours. »
+   — décision de tri appliquée dans `services.List`.
+3. « a) — Le serveur doit créer automatiquement le fichier secutrack.db et la table
+   incidents au premier démarrage afin de garantir une initialisation autonome et
+   un démarrage sans intervention manuelle. » — décision d'initialisation autonome
+   (schéma idempotent).
+
+**Suggestions retenues** : découpage en couches (`handlers` / `services` /
+`models`), `make([]models.Incident, 0)` pour un JSON `[]` et non `null`, 405 JSON
+maison, `created_at` en texte RFC 3339, SQL paramétré partout, échappement via
+`textContent`.
+
+**Suggestions rejetées** : installer Go via Chocolatey (l'environnement était déjà
+prêt), créer la base à la main, garder `modernc.org/sqlite` v1.63 qui exigeait
+Go 1.26 (rétrogradé en v1.35.0 pour rester compatible Go 1.22), ajouter un
+endpoint `/api/stats` (interdit par l'énoncé initial), charger `.env` via une
+dépendance supplémentaire.
+
+## 13. Difficulté rencontrée avec l'IA et résolution
+
+**La validation n'était pas autonome.** L'IA avait écrit `Validate()` avec un test
+`in.Title == ""`, en comptant sur l'appel préalable à `Normalize()` (fait par le
+handler) pour retirer les espaces. L'API refusait donc bien un titre vide, mais
+`Validate()` appelée directement l'acceptait : un futur appelant aurait pu insérer
+un titre fait d'espaces en base.
+
+Je l'ai identifié en lançant les tests : le cas `titre espaces` a échoué
+(`Validate() = nil, attendu une erreur sur "title"`). Correction : `Validate()`
+teste désormais `strings.TrimSpace(in.Title) == ""` (sans modifier la valeur), et
+le test reste comme garde-fou — commit
+`fix: refuser un titre ou une description composés uniquement d'espaces`.
+
+Deux autres erreurs corrigées avant publication, détaillées dans le journal :
+
+- un diagnostic d'environnement faux (l'IA avait supposé Windows sans Go ; la
+  machine réelle était sous Arch Linux avec Go 1.27 — vérification refaite avant
+  toute installation) ;
+- une règle CSS (`.modal-small { display: flex }`) qui écrasait le `display:none`
+  natif de `<dialog>` et affichait la confirmation de suppression en permanence —
+  repéré sur une capture d'écran, corrigé avec `.modal-small[open]`.
+
+## 14. Captures d'écran
 
 Tableau de bord et liste :
 
@@ -557,7 +611,7 @@ Journal d'audit (réservé à Admin et RSSI) :
 Les captures montrent un jeu d'exemples créé pour les besoins de la démonstration :
 l'application démarre, elle, avec une base vide.
 
-## 13. Limites et améliorations possibles
+## 15. Limites et améliorations possibles
 
 Cette application a été développée seule, en temps limité. Ses limites, assumées :
 
