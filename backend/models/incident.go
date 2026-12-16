@@ -1,0 +1,103 @@
+// Package models décrit les objets métier de SecuTrack et leurs règles de validation.
+package models
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Listes fermées : les valeurs sont stockées telles quelles, accents compris.
+// Le backend et l'interface web utilisent exactement ces chaînes.
+var (
+	Categories = []string{"Réseau", "Matériel", "Compte", "Application", "Sécurité", "Autre"}
+	Priorities = []string{"Basse", "Moyenne", "Haute", "Critique"}
+	Statuses   = []string{"Ouvert", "En cours", "Résolu"}
+)
+
+// Longueurs maximales (comptées en caractères, pas en octets : "Réseau" = 6).
+const (
+	MaxTitleLength       = 120
+	MaxDescriptionLength = 2000
+)
+
+// Incident est un incident informatique suivi par l'équipe.
+// Les tags `json` définissent les noms de champs échangés avec le frontend.
+type Incident struct {
+	ID          int64     `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Category    string    `json:"category"`
+	Priority    string    `json:"priority"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// ValidationErrors associe un champ à un message lisible.
+// Il implémente error : un handler peut donc le renvoyer en 400 après un
+// type switch, et il se sérialise directement en JSON détaillé.
+type ValidationErrors map[string]string
+
+func (v ValidationErrors) Error() string {
+	parts := make([]string, 0, len(v))
+	for field, msg := range v {
+		parts = append(parts, field+": "+msg)
+	}
+	sort.Strings(parts) // message d'erreur stable, utile pour les tests
+	return strings.Join(parts, "; ")
+}
+
+// Normalize retire les espaces superflus saisis par l'utilisateur.
+// À appeler avant Validate : "  Réseau " devient "Réseau" et redevient valide.
+func (in *Incident) Normalize() {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Description = strings.TrimSpace(in.Description)
+	in.Category = strings.TrimSpace(in.Category)
+	in.Priority = strings.TrimSpace(in.Priority)
+	in.Status = strings.TrimSpace(in.Status)
+}
+
+// Validate vérifie les champs obligatoires et l'appartenance aux listes fermées.
+func (in *Incident) Validate() error {
+	errs := ValidationErrors{}
+
+	switch {
+	case in.Title == "":
+		errs["title"] = "obligatoire"
+	case utf8.RuneCountInString(in.Title) > MaxTitleLength:
+		errs["title"] = fmt.Sprintf("%d caractères maximum", MaxTitleLength)
+	}
+
+	switch {
+	case in.Description == "":
+		errs["description"] = "obligatoire"
+	case utf8.RuneCountInString(in.Description) > MaxDescriptionLength:
+		errs["description"] = fmt.Sprintf("%d caractères maximum", MaxDescriptionLength)
+	}
+
+	if !contains(Categories, in.Category) {
+		errs["category"] = "valeur autorisée : " + strings.Join(Categories, ", ")
+	}
+	if !contains(Priorities, in.Priority) {
+		errs["priority"] = "valeur autorisée : " + strings.Join(Priorities, ", ")
+	}
+	if !contains(Statuses, in.Status) {
+		errs["status"] = "valeur autorisée : " + strings.Join(Statuses, ", ")
+	}
+
+	if len(errs) > 0 {
+		return errs
+	}
+	return nil
+}
+
+func contains(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
