@@ -155,3 +155,52 @@ frontend, les tests et la documentation.
 - Sur les points de sécurité, il faut être précis : l'application échappe les contenus
   affichés et paramètre ses requêtes SQL, mais elle n'a **ni authentification ni
   journal d'audit** — ce n'est pas un outil « sécurisé » au sens d'un audit.
+
+---
+
+## 7. 16/12 — itération après le retour du formateur
+
+**Retour reçu** (résumé) : ajouter une page de connexion avec plusieurs rôles
+(Admin, RSSI, DSI), davantage de captures d'écran, un export Excel, un compte à
+rebours d'une heure pour les incidents en priorité haute, des filtres
+(priorité, statut, date) et améliorer le tableau de bord.
+
+**Ma consigne** : « aller à toi » — l'IA a découpé le travail en **3 lots**, chacun
+sur sa branche avec tests, README mis à jour et PR :
+
+1. filtres + compte à rebours + tableau de bord enrichi → PR #13 ;
+2. authentification + rôles → PR #14 ;
+3. export Excel + captures → PR #15.
+
+**Choix retenus**
+
+- **Filtres côté serveur** (paramètres de requête `status`, `priority`, `category`,
+  `from`, `to`, `q`) en SQL paramétré, plutôt qu'un filtrage en JavaScript : le
+  résultat reste correct même avec beaucoup d'incidents, et les jokers `%`/`_` sont
+  échappés.
+- **Compte à rebours dérivé de `createdAt`** : la date limite est recalculée à
+  partir de la date en base, jamais stockée dans le navigateur ; rien à sauvegarder
+  et le timer survit à un rechargement. Priorités Haute et Critique, 60 minutes.
+- **Sessions** : mots de passe hachés en bcrypt, jeton aléatoire stocké haché en
+  SHA-256 dans la table `sessions`, cookie `HttpOnly` + `SameSite=Lax`, 12 h.
+- **Rôles** : Admin et RSSI écrivent, DSI lit et exporte (403 côté API, boutons
+  masqués côté interface).
+- **Export** : vrai `.xlsx` avec `excelize` (pas un CSV renommé), mêmes filtres que
+  la liste, généré en mémoire par le serveur.
+
+**Suggestions écartées**
+
+- Le tableau de bord « à la Kibana » avec carte du monde : le modèle n'a aucun
+  champ lieu/IP ; l'afficher aurait exigé des données inventées ou un changement de
+  modèle non validé par l'énoncé.
+- Un endpoint `/api/stats` : toujours interdit par le cahier des charges ; les
+  indicateurs restent calculés en JavaScript à partir de `GET /api/incidents`.
+
+**Erreur de l'IA sur ce lot** : dans `handlers/export.go`, l'IA a d'abord écrit un
+alias de type inutile pour `bytes.Buffer` ; réécrit avant le premier test (le code
+ne compilait pas). Le reste des lots a été validé par les tests et les vérifications
+au `curl` / navigateur avant chaque fusion.
+
+**Point d'attention** : le README publié ne contient plus les sections « Utilisation
+de l'IA » et « Difficulté rencontrée avec l'IA » (retirées manuellement) ; le présent
+journal garde tout le détail. À remettre dans le README si l'énoncé l'exige.

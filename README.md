@@ -71,6 +71,9 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
   (création/modification/suppression), **DSI** (consultation seule). Les boutons
   d'écriture sont masqués pour la DSI, et l'API répond 403 si elle tente
   d'écrire.
+- **Export Excel** : bouton « Exporter Excel » qui télécharge un vrai fichier
+  `.xlsx` (OOXML) contenant les incidents, en respectant les filtres actifs.
+  Accessible à tous les rôles, DSI comprise.
 
 ## 5. Technologies
 
@@ -81,6 +84,7 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 | Base | SQLite via `modernc.org/sqlite` v1.35.0 | **pur Go, sans CGO** : pas de gcc, pas d'utilitaire `sqlite3` à installer |
 | Frontend | HTML5, CSS3, JavaScript natif | aucun framework, aucune étape de build |
 | Authentification | `golang.org/x/crypto/bcrypt` + sessions en base | mots de passe hachés, jetons de session stockés hachés (SHA-256) |
+| Export | `github.com/xuri/excelize/v2` | vrai `.xlsx` généré côté Go, sans passer par un tableur ou un service externe |
 | Version | Go **1.22 minimum** | exigé par les motifs du `ServeMux` ; testé avec Go 1.27.4 |
 | CI | GitHub Actions | `go vet` + `go test` à chaque PR |
 
@@ -117,6 +121,7 @@ SecuTrack/
 │   ├── services/auth.go         comptes, hachage bcrypt, sessions
 │   ├── handlers/incident.go     HTTP ↔ services : JSON, statuts, erreurs
 │   ├── handlers/auth.go         connexion/déconnexion + contrôle des rôles
+│   ├── handlers/export.go       export Excel (.xlsx) via excelize
 │   ├── services/incident_test.go  tests CRUD sur base temporaire
 │   ├── services/auth_test.go    tests comptes, mots de passe et sessions
 │   └── data/                    base locale (ignorée par Git, créée au 1er lancement)
@@ -177,6 +182,7 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | POST | `/api/incidents` | Créer | 201 + `Location` |
 | PUT | `/api/incidents/{id}` | Modifier (remplacement complet) | 200 |
 | DELETE | `/api/incidents/{id}` | Supprimer | 204 |
+| GET | `/api/incidents/export` | Télécharger les incidents en `.xlsx` (mêmes filtres que la liste) | 200 |
 
 **Erreurs**, toujours en JSON avec le même format :
 
@@ -349,6 +355,9 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `front` | interface (créée depuis `main` après la fusion du back) | PR #7 → `main` |
 | `tests` | tests Go, correctif de validation, dépendance Go 1.22, CI | PR #8 → `main` |
 | `docs` | README, journal IA, `.env.example` | PR #9 → `main` |
+| `feat/filtres-timer` | filtres, compte à rebours SLA, tableau de bord enrichi | PR #13 → `main` |
+| `feat/auth` | connexion, sessions, rôles Admin / RSSI / DSI | PR #14 → `main` |
+| `feat/export-xlsx` | export Excel (.xlsx) + nouvelles captures | PR #15 → `main` |
 
 ### Issues
 
@@ -359,6 +368,9 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #3 | interface frontend (tableau de bord, liste, formulaire, badges) | PR #7 |
 | #4 | intégration frontend ↔ API (fetch, XSS) | PR #7 |
 | #5 | documentation complète + `.env.example` + captures | PR #9 |
+| #10 | filtres, compte à rebours SLA, tableau de bord enrichi | PR #13 |
+| #11 | authentification et rôles Admin / RSSI / DSI | PR #14 |
+| #12 | export Excel et captures supplémentaires | PR #15 |
 
 ### Commits (conventionnels)
 
@@ -373,6 +385,11 @@ fix: refuser un titre ou une description composés uniquement d'espaces
 test: ajouter les tests du modèle et des services (base temporaire)
 chore: cibler Go 1.22 avec modernc.org/sqlite v1.35.0
 ci: ajouter un workflow GitHub Actions (go vet + go test)
+feat: filtres serveur, compte à rebours SLA et tableau de bord enrichi
+feat: authentification, sessions et rôles Admin/RSSI/DSI
+feat: export Excel (.xlsx) et bouton d'export
+docs: documenter les filtres et le compte à rebours
+docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
 
 ## 12. Captures d'écran
@@ -384,6 +401,15 @@ Tableau de bord et liste :
 Formulaire de création :
 
 ![Formulaire de création d'un incident](assets/screenshot-2.png)
+
+Page de connexion :
+
+![Page de connexion](assets/screenshot-3.png)
+
+Vue **DSI** : consultation et export seulement, les boutons d'écriture sont masqués
+(l'API refuse aussi l'écriture avec un 403) :
+
+![Vue DSI en lecture seule](assets/screenshot-4.png)
 
 Les captures montrent un jeu d'exemples créé pour les besoins de la démonstration :
 l'application démarre, elle, avec une base vide.
@@ -403,8 +429,8 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).
 - **Listes fermées dupliquées** entre le backend et le frontend : cohérentes
   aujourd'hui, mais à générer depuis une seule source serait plus sûr.
-- **Pas de pagination, recherche ni filtre** : inutile pour une petite équipe, à
-  ajouter au-delà de quelques centaines d'incidents.
+- **Pas de pagination** : la liste charge tous les incidents (recherche et filtres
+  sont, eux, disponibles) ; à ajouter au-delà de quelques centaines d'incidents.
 - **Frontend** : sur mobile, le tableau défile horizontalement (l'en-tête et le
   tableau de bord s'adaptent, pas les colonnes).
 - **`.env` non chargé automatiquement** : les variables sont lues dans
@@ -414,6 +440,7 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
 - **SQLite** : un seul écrivain à la fois — suffisant pour une équipe IT, pas pour une
   forte concurrence.
 
-Améliorations possibles, par ordre d'intérêt : authentification et rôles, journal
-d'audit, migration du schéma versionnée, tests des handlers (`httptest`), pagination
-et filtres, `PATCH`, export CSV.
+Améliorations possibles, par ordre d'intérêt : journal d'audit, gestion des comptes
+depuis l'interface (création, changement de mot de passe), tests automatiques des
+handlers (`httptest`), pagination de la liste, `PATCH` partiel, graphiques
+supplémentaires sur le tableau de bord.
