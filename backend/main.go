@@ -6,12 +6,19 @@
 //
 // Variables d'environnement (toutes optionnelles, valeurs par défaut entre parenthèses) :
 //
-//	PORT          port d'écoute HTTP              (8080)
-//	DB_PATH       chemin du fichier SQLite        (./data/secutrack.db)
-//	FRONTEND_DIR  dossier des fichiers statiques  (../frontend)
+//	PORT            port d'écoute HTTP              (8080)
+//	DB_PATH         chemin du fichier SQLite        (./data/secutrack.db)
+//	FRONTEND_DIR    dossier des fichiers statiques  (../frontend)
+//	ADMIN_PASSWORD  mot de passe initial « admin »  (admin1234)
+//	RSSI_PASSWORD   mot de passe initial « rssi »   (rssi1234)
+//	DSI_PASSWORD    mot de passe initial « dsi »    (dsi12345)
+//
+// Les trois mots de passe ne servent qu'au premier démarrage (table users vide) ;
+// ensuite ils sont hachés (bcrypt) dans la base.
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -34,18 +41,40 @@ func main() {
 	}
 	defer db.Close()
 
+	// Comptes initiaux : créés uniquement si la table users est vide.
+	authService := services.NewAuthService(db)
+	seedCtx, cancelSeed := context.WithTimeout(context.Background(), 10*time.Second)
+	created, err := authService.SeedUsers(seedCtx,
+		envOr("ADMIN_PASSWORD", "admin1234"),
+		envOr("RSSI_PASSWORD", "rssi1234"),
+		envOr("DSI_PASSWORD", "dsi12345"))
+	cancelSeed()
+	if err != nil {
+		log.Fatalf("création des comptes : %v", err)
+	}
+	if created {
+		log.Printf("comptes initiaux créés : admin (Admin), rssi (RSSI), dsi (DSI) — " +
+			"mots de passe configurables via ADMIN_PASSWORD, RSSI_PASSWORD, DSI_PASSWORD")
+	}
+
 	incidentService := services.NewIncidentService(db)
 	incidentHandler := handlers.NewIncidentHandler(incidentService)
+	authHandler := handlers.NewAuthHandler(authService)
 
 	mux := http.NewServeMux()
 
-	// Routes de l'API. La syntaxe "METHODE /chemin/{parametre}" existe depuis
-	// Go 1.22 : ServeMux filtre lui-même la méthode et extrait {id}.
-	mux.HandleFunc("GET /api/incidents", incidentHandler.List)
-	mux.HandleFunc("POST /api/incidents", incidentHandler.Create)
-	mux.HandleFunc("GET /api/incidents/{id}", incidentHandler.Get)
-	mux.HandleFunc("PUT /api/incidents/{id}", incidentHandler.Update)
-	mux.HandleFunc("DELETE /api/incidents/{id}", incidentHandler.Delete)
+	// Authentification : accessible sans session.
+	mux.HandleFunc("POST /api/login", authHandler.Login)
+	mux.HandleFunc("POST /api/logout", authHandler.Logout)
+	mux.HandleFunc("GET /api/me", authHandler.Me)
+
+	// Incidents : lecture pour tous les rôles authentifiés, écriture pour
+	// Admin et RSSI seulement (la DSI consulte et exporte).
+	mux.HandleFunc("GET /api/incidents", authHandler.RequireAuth(incidentHandler.List))
+	mux.HandleFunc("POST /api/incidents", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.Create))
+	mux.HandleFunc("GET /api/incidents/{id}", authHandler.RequireAuth(incidentHandler.Get))
+	mux.HandleFunc("PUT /api/incidents/{id}", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.Update))
+	mux.HandleFunc("DELETE /api/incidents/{id}", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.Delete))
 
 	// Ces deux motifs, sans méthode, captent tout ce que les routes ci-dessus
 	// n'ont pas accepté (PATCH, DELETE sur la collection, etc.) et renvoient
@@ -53,8 +82,16 @@ func main() {
 	mux.HandleFunc("/api/incidents", handlers.MethodNotAllowed("GET, POST"))
 	mux.HandleFunc("/api/incidents/{id}", handlers.MethodNotAllowed("GET, PUT, DELETE"))
 
-	// Frontend statique : "/" est un motif préfixe, il capte tout le reste.
-	mux.Handle("/", http.FileServer(http.Dir(frontendDir)))
+	// Frontend statique. La page d'accueil est protégée : sans session valide,
+	// redirection vers la page de connexion.
+	staticFiles := http.FileServer(http.Dir(frontendDir))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if (r.URL.Path == "/" || r.URL.Path == "/index.html") && !authHandler.IsAuthenticated(r) {
+			http.Redirect(w, r, "/login.html", http.StatusSeeOther)
+			return
+		}
+		staticFiles.ServeHTTP(w, r)
+	})
 
 	server := &http.Server{
 		Addr:              ":" + port,
@@ -81,7 +118,6 @@ func envOr(name, fallback string) string {
 }
 
 // logRequests trace chaque requête : méthode, chemin, code et durée.
-// Indispensable pour diagnostiquer un 500 en direct pendant les tests.
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
