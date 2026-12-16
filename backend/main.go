@@ -80,6 +80,11 @@ func main() {
 	// dans le ServeMux de Go 1.22, donc il gagne pour /api/incidents/export.
 	mux.HandleFunc("GET /api/incidents/export", authHandler.RequireAuth(incidentHandler.Export))
 
+	// Suivi (commentaires horodatés) d'un incident.
+	mux.HandleFunc("GET /api/incidents/{id}/followups", authHandler.RequireAuth(incidentHandler.ListFollowups))
+	mux.HandleFunc("POST /api/incidents/{id}/followups", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.AddFollowup))
+	mux.HandleFunc("/api/incidents/{id}/followups", handlers.MethodNotAllowed("GET, POST"))
+
 	// Ces deux motifs, sans méthode, captent tout ce que les routes ci-dessus
 	// n'ont pas accepté (PATCH, DELETE sur la collection, etc.) et renvoient
 	// un 405 JSON cohérent avec le reste de l'API.

@@ -134,6 +134,19 @@
         <p class="field-error" data-error-for="title"></p>
       </div>
 
+      <div class="field-row field-row-2">
+        <div class="field">
+          <label for="field-requester">Demandeur</label>
+          <input id="field-requester" name="requester" type="text" maxlength="120" autocomplete="off" placeholder="ex. jdupont">
+          <p class="field-error" data-error-for="requester"></p>
+        </div>
+        <div class="field">
+          <label for="field-assignee">Technicien assigné</label>
+          <input id="field-assignee" name="assignee" type="text" maxlength="120" autocomplete="off" placeholder="ex. m.martin">
+          <p class="field-error" data-error-for="assignee"></p>
+        </div>
+      </div>
+
       <div class="field">
         <label for="field-description">Description <span class="req" aria-hidden="true">*</span></label>
         <textarea id="field-description" name="description" rows="4" maxlength="2000"></textarea>
@@ -175,6 +188,25 @@
       <button class="btn btn-ghost" type="button" data-close-delete>Annuler</button>
       <button class="btn btn-danger" id="btn-confirm-delete" type="button">Supprimer</button>
     </div>
+  </dialog>
+
+  <!-- Suivi : commentaires horodatés d'un incident (façon GLPI) -->
+  <dialog class="modal modal-followups" id="dialog-followups" aria-labelledby="followups-title">
+    <div class="followups-head">
+      <h2 id="followups-title">Suivi de l'incident</h2>
+      <p class="followups-sub" id="followups-incident"></p>
+    </div>
+    <ul class="timeline" id="followups-list"></ul>
+    <p class="empty" id="followups-empty" hidden>Aucun suivi pour le moment.</p>
+    <form id="form-followup" class="followup-form">
+      <label class="sr-only" for="followup-content">Ajouter un commentaire de suivi</label>
+      <textarea id="followup-content" name="content" rows="2" maxlength="2000" placeholder="Ajouter un commentaire de suivi…"></textarea>
+      <p class="field-error" id="followup-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" data-close-followups>Fermer</button>
+        <button class="btn btn-primary" type="submit">Ajouter le suivi</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="js/app.js" defer></script>

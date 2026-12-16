@@ -398,6 +398,12 @@ textarea:focus-visible,
   max-width: 46ch;
 }
 
+.incident-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .col-date { white-space: nowrap; font-size: 13px; color: var(--muted); }
 
 .col-delay { white-space: nowrap; }
@@ -497,6 +503,66 @@ textarea:focus-visible,
   padding: 22px;
 }
 
+/* ---------- Suivi d'un incident ---------- */
+
+.modal-followups { width: min(560px, calc(100vw - 32px)); }
+
+.modal-followups[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+}
+
+.followups-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.timeline li {
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.followup-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.followup-author { color: var(--accent); font-weight: 600; }
+
+.followup-content {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.followup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.followup-form textarea { min-height: 70px; }
+
 .modal h2 { font-size: 18px; }
 
 .modal-text { color: var(--muted); }
@@ -515,6 +581,8 @@ textarea:focus-visible,
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
+
+.field-row-2 { grid-template-columns: 1fr 1fr; }
 
 .field label {
   font-size: 13px;
