@@ -30,7 +30,7 @@ func NewIncidentService(db *sql.DB) *IncidentService {
 }
 
 // columns évite de répéter la liste des colonnes, et donc les oublis.
-const columns = `id, title, description, category, priority, status, requester, assignee, created_at`
+const columns = `id, title, description, category, priority, status, requester, assignee, created_at, resolved_at`
 
 // ListFilter restreint la liste. Un champ vide (ou une date nulle) est ignoré,
 // ce qui permet de combiner librement les critères.
@@ -139,12 +139,20 @@ func (s *IncidentService) Get(ctx context.Context, id int64) (models.Incident, e
 func (s *IncidentService) Create(ctx context.Context, inc models.Incident) (models.Incident, error) {
 	inc.CreatedAt = time.Now().UTC().Truncate(time.Second)
 
+	// Un incident créé déjà résolu est horodaté immédiatement.
+	var resolvedAt *time.Time
+	if inc.Status == models.StatusResolu {
+		t := inc.CreatedAt
+		resolvedAt = &t
+	}
+	inc.ResolvedAt = resolvedAt
+
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO incidents (title, description, category, priority, status, requester, assignee, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO incidents (title, description, category, priority, status, requester, assignee, created_at, resolved_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		inc.Title, inc.Description, inc.Category, inc.Priority, inc.Status,
 		inc.Requester, inc.Assignee,
-		inc.CreatedAt.Format(timeLayout))
+		inc.CreatedAt.Format(timeLayout), nullableTime(resolvedAt))
 	if err != nil {
 		return models.Incident{}, fmt.Errorf("création de l'incident : %w", err)
 	}
@@ -160,13 +168,30 @@ func (s *IncidentService) Create(ctx context.Context, inc models.Incident) (mode
 // Update remplace les champs modifiables et renvoie l'incident relu en base.
 // La relecture garantit un CreatedAt exact et détecte un id inexistant.
 func (s *IncidentService) Update(ctx context.Context, inc models.Incident) (models.Incident, error) {
+	// L'état actuel permet de gérer l'horodatage de résolution :
+	//  - passage à « Résolu »  → resolved_at = maintenant ;
+	//  - sortie de « Résolu »  → resolved_at remis à NULL.
+	current, err := s.Get(ctx, inc.ID)
+	if err != nil {
+		return models.Incident{}, err
+	}
+
+	resolvedAt := current.ResolvedAt
+	switch {
+	case inc.Status == models.StatusResolu && current.Status != models.StatusResolu:
+		now := time.Now().UTC().Truncate(time.Second)
+		resolvedAt = &now
+	case inc.Status != models.StatusResolu:
+		resolvedAt = nil
+	}
+
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE incidents
 		    SET title = ?, description = ?, category = ?, priority = ?, status = ?,
-		        requester = ?, assignee = ?
+		        requester = ?, assignee = ?, resolved_at = ?
 		  WHERE id = ?`,
 		inc.Title, inc.Description, inc.Category, inc.Priority, inc.Status,
-		inc.Requester, inc.Assignee, inc.ID)
+		inc.Requester, inc.Assignee, nullableTime(resolvedAt), inc.ID)
 	if err != nil {
 		return models.Incident{}, fmt.Errorf("modification de l'incident %d : %w", inc.ID, err)
 	}
@@ -180,6 +205,41 @@ func (s *IncidentService) Update(ctx context.Context, inc models.Incident) (mode
 	}
 
 	return s.Get(ctx, inc.ID)
+}
+
+// UpdateStatus change uniquement le statut (bouton « Résoudre » de la liste).
+// Les mêmes règles d'horodatage qu'Update s'appliquent.
+func (s *IncidentService) UpdateStatus(ctx context.Context, id int64, status string) (models.Incident, error) {
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return models.Incident{}, err
+	}
+	if current.Status == status {
+		return current, nil
+	}
+
+	var resolvedAt *time.Time
+	if status == models.StatusResolu {
+		now := time.Now().UTC().Truncate(time.Second)
+		resolvedAt = &now
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE incidents SET status = ?, resolved_at = ? WHERE id = ?`,
+		status, nullableTime(resolvedAt), id); err != nil {
+		return models.Incident{}, fmt.Errorf("changement de statut de l'incident %d : %w", id, err)
+	}
+
+	return s.Get(ctx, id)
+}
+
+// nullableTime convertit une date optionnelle en valeur SQL (NULL ou chaîne
+// RFC 3339 UTC).
+func nullableTime(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().Format(timeLayout)
 }
 
 // Delete supprime un incident, ou renvoie ErrNotFound s'il n'existe pas.
@@ -209,11 +269,12 @@ type scanner interface {
 // L'erreur sql.ErrNoRows est laissée intacte : les appelants la testent.
 func scanIncident(s scanner) (models.Incident, error) {
 	var (
-		inc       models.Incident
-		createdAt string
+		inc        models.Incident
+		createdAt  string
+		resolvedAt sql.NullString
 	)
 	if err := s.Scan(&inc.ID, &inc.Title, &inc.Description, &inc.Category,
-		&inc.Priority, &inc.Status, &inc.Requester, &inc.Assignee, &createdAt); err != nil {
+		&inc.Priority, &inc.Status, &inc.Requester, &inc.Assignee, &createdAt, &resolvedAt); err != nil {
 		return models.Incident{}, err
 	}
 
@@ -222,5 +283,13 @@ func scanIncident(s scanner) (models.Incident, error) {
 		return models.Incident{}, fmt.Errorf("date de création illisible %q : %w", createdAt, err)
 	}
 	inc.CreatedAt = t
+
+	if resolvedAt.Valid && resolvedAt.String != "" {
+		rt, err := time.Parse(timeLayout, resolvedAt.String)
+		if err != nil {
+			return models.Incident{}, fmt.Errorf("date de résolution illisible %q : %w", resolvedAt.String, err)
+		}
+		inc.ResolvedAt = &rt
+	}
 	return inc, nil
 }

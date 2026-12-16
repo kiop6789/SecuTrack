@@ -24,6 +24,10 @@ const (
 	MaxNameLength        = 120 // demandeur et technicien assigné
 )
 
+// StatusResolu est le statut final : passer à ce statut horodate la
+// résolution (champ resolvedAt), ce qui permet de calculer le MTTR.
+const StatusResolu = "Résolu"
+
 // Incident est un incident informatique suivi par l'équipe.
 // Les tags `json` définissent les noms de champs échangés avec le frontend.
 type Incident struct {
@@ -36,6 +40,8 @@ type Incident struct {
 	Requester   string    `json:"requester"` // demandeur (personne qui signale)
 	Assignee    string    `json:"assignee"`  // technicien assigné (texte libre)
 	CreatedAt   time.Time `json:"createdAt"`
+	// ResolvedAt vaut nil tant que l'incident n'est pas résolu (null en JSON).
+	ResolvedAt *time.Time `json:"resolvedAt"`
 }
 
 // ValidationErrors associe un champ à un message lisible.

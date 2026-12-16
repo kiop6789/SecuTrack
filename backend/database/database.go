@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS incidents (
 	status      TEXT NOT NULL,
 	requester   TEXT NOT NULL DEFAULT '',
 	assignee    TEXT NOT NULL DEFAULT '',
-	created_at  TEXT NOT NULL
+	created_at  TEXT NOT NULL,
+	resolved_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_incidents_created_at ON incidents (created_at DESC);
@@ -78,6 +79,11 @@ var migrations = []struct {
 		table:  "incidents",
 		column: "assignee",
 		ddl:    `ALTER TABLE incidents ADD COLUMN assignee TEXT NOT NULL DEFAULT ''`,
+	},
+	{
+		table:  "incidents",
+		column: "resolved_at",
+		ddl:    `ALTER TABLE incidents ADD COLUMN resolved_at TEXT`,
 	},
 }
 

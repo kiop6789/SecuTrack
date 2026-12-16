@@ -79,6 +79,12 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 - **Suivi horodaté** : bouton « Suivi » sur chaque incident → historique des
   commentaires (auteur = utilisateur connecté, date, contenu). Admin et RSSI
   ajoutent des commentaires, la DSI consulte seulement (403 à l'écriture).
+- **MTTR** (temps moyen de résolution) : moyenne de `resolvedAt - createdAt` sur
+  les incidents résolus, affichée en tête du tableau de bord. Les incidents
+  antérieurs à l'horodatage de résolution sont exclus du calcul (pas de valeur
+  inventée).
+- **Clôture rapide** : bouton « Marquer résolu » sur chaque ligne →
+  `PATCH /api/incidents/{id}/status`, sans ouvrir le formulaire d'édition.
 
 ## 5. Technologies
 
@@ -173,6 +179,7 @@ Table `incidents` :
 | `requester` | TEXT NOT NULL DEFAULT '' | demandeur (facultatif, 120 caractères max) |
 | `assignee` | TEXT NOT NULL DEFAULT '' | technicien assigné (facultatif, 120 caractères max) |
 | `created_at` | TEXT NOT NULL | date UTC RFC 3339, générée par le serveur |
+| `resolved_at` | TEXT NULL | date UTC RFC 3339 du passage à « Résolu » (`NULL` sinon), gérée par le serveur |
 
 Table `followups` (commentaires de suivi d'un incident) :
 
@@ -207,6 +214,7 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | POST | `/api/incidents` | Créer | 201 + `Location` |
 | PUT | `/api/incidents/{id}` | Modifier (remplacement complet) | 200 |
 | DELETE | `/api/incidents/{id}` | Supprimer | 204 |
+| PATCH | `/api/incidents/{id}/status` | Changer le statut (`{"status":"Résolu"}`) — clôture rapide | 200 |
 | GET | `/api/incidents/export` | Télécharger les incidents en `.xlsx` (mêmes filtres que la liste) | 200 |
 | GET | `/api/incidents/{id}/followups` | Lister le suivi d'un incident | 200 |
 | POST | `/api/incidents/{id}/followups` | Ajouter un commentaire de suivi (`{"content":"..."}`) | 201 |
@@ -357,8 +365,9 @@ fermeture/réouverture, filtres (statut, priorité, catégorie, dates, recherche
 échappement des jokers) et authentification (création des comptes, mauvais mot de
 passe, session valide, jeton inconnu, déconnexion), demandeur/assigné, suivi
 (liste, ajout, ordre, incident inconnu), et migration d'une base créée dans
-l'ancien schéma. Chaque test utilise `t.TempDir()` : la base réelle n'est jamais
-touchée. La CI GitHub Actions rejoue `go vet` + `go test` à chaque PR.
+l'ancien schéma, horodatage de résolution (PATCH, réouverture, PUT). Chaque test
+utilise `t.TempDir()` : la base réelle n'est jamais touchée. La CI GitHub Actions
+rejoue `go vet` + `go test` à chaque PR.
 
 ## 10. Base SQLite et persistance
 
@@ -372,13 +381,16 @@ touchée. La CI GitHub Actions rejoue `go vet` + `go test` à chaque PR.
   relancer, l'incident est toujours là. Le test `TestPersistance` automatise ce
   scénario.
 - **Migrations** : au démarrage, `PRAGMA table_info` vérifie la présence des
-  colonnes `requester` et `assignee` sur `incidents` et fait un
+  colonnes `requester`, `assignee` et `resolved_at` sur `incidents` et fait un
   `ALTER TABLE ADD COLUMN` si elles manquent. Une base créée par une version
   précédente est donc mise à niveau sans perdre ses incidents (test
   `TestMigrationAjouteLesColonnes`).
 - **Suivis** : la table `followups` est liée à `incidents` avec
   `ON DELETE CASCADE` et le pragma `foreign_keys=1` est posé sur la connexion ;
   supprimer un incident supprime ses commentaires (vérifié : 0 suivi orphelin).
+- **Résolution** : passer un incident à « Résolu » (par `PUT` ou par `PATCH`)
+  renseigne `resolved_at` ; le rouvrir l'efface. C'est cette date qui alimente le
+  MTTR, jamais une valeur calculée côté navigateur à partir de la mémoire.
 
 ## 11. Organisation GitHub
 
@@ -398,6 +410,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `feat/auth` | connexion, sessions, rôles Admin / RSSI / DSI | PR #14 → `main` |
 | `feat/export-xlsx` | export Excel (.xlsx) + nouvelles captures | PR #15 → `main` |
 | `feat/ticket-suivi` | demandeur, technicien assigné, suivi horodaté (façon GLPI) | PR #17 → `main` |
+| `feat/mttr-resolve` | MTTR, horodatage de résolution, clôture rapide (PATCH) | PR #19 → `main` |
 
 ### Issues
 
@@ -412,6 +425,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #11 | authentification et rôles Admin / RSSI / DSI | PR #14 |
 | #12 | export Excel et captures supplémentaires | PR #15 |
 | #16 | demandeur, technicien assigné, suivi des incidents (façon GLPI) | PR #17 |
+| #18 | MTTR et clôture rapide des incidents (PATCH /status) | PR #19 |
 
 ### Commits (conventionnels)
 
@@ -430,6 +444,7 @@ feat: filtres serveur, compte à rebours SLA et tableau de bord enrichi
 feat: authentification, sessions et rôles Admin/RSSI/DSI
 feat: export Excel (.xlsx) et bouton d'export
 feat: demandeur, technicien assigné et suivi horodaté des incidents
+feat: MTTR et clôture rapide des incidents (PATCH /status)
 docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
@@ -474,6 +489,8 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
   aux comptes, il n'y a donc ni notification, ni file d'attente par technicien,
   ni historique des réaffectations. Pas d'inventaire du parc ni de base de
   connaissances non plus (écarts assumés avec GLPI).
+- **MTTR** : moyenne simple, non pondérée par la priorité ; les incidents résolus
+  avant l'ajout de `resolved_at` ne sont pas comptés (pas de valeur inventée).
 - **Pas de journal d'audit** : aucune trace de qui a modifié quoi.
 - **Pas de chiffrement** : ni HTTPS, ni chiffrement de la base.
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).

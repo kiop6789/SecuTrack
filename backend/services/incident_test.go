@@ -170,6 +170,71 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+func TestResolutionEtReouverture(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+
+	created, err := svc.Create(ctx, validIncident("À résoudre"))
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+	if created.ResolvedAt != nil {
+		t.Fatal("un incident Ouvert ne doit pas avoir de date de résolution")
+	}
+
+	resolved, err := svc.UpdateStatus(ctx, created.ID, models.StatusResolu)
+	if err != nil {
+		t.Fatalf("UpdateStatus : %v", err)
+	}
+	if resolved.ResolvedAt == nil {
+		t.Fatal("la résolution doit être horodatée")
+	}
+	if resolved.ResolvedAt.Before(resolved.CreatedAt) {
+		t.Fatalf("résolution %v antérieure à la création %v", resolved.ResolvedAt, resolved.CreatedAt)
+	}
+
+	// Rouvrir l'incident efface l'horodatage.
+	reopened, err := svc.UpdateStatus(ctx, created.ID, "En cours")
+	if err != nil {
+		t.Fatalf("réouverture : %v", err)
+	}
+	if reopened.ResolvedAt != nil {
+		t.Fatal("la réouverture doit effacer la date de résolution")
+	}
+
+	if _, err := svc.UpdateStatus(ctx, 999, models.StatusResolu); !errors.Is(err, services.ErrNotFound) {
+		t.Fatalf("UpdateStatus incident inconnu : %v, attendu ErrNotFound", err)
+	}
+}
+
+func TestUpdateHorodateLaResolution(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+
+	created, err := svc.Create(ctx, validIncident("Via PUT"))
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+
+	created.Status = models.StatusResolu
+	updated, err := svc.Update(ctx, created)
+	if err != nil {
+		t.Fatalf("Update : %v", err)
+	}
+	if updated.ResolvedAt == nil {
+		t.Fatal("le passage à Résolu par PUT doit horodater la résolution")
+	}
+
+	// Un second PUT en Résolu conserve la date existante.
+	again, err := svc.Update(ctx, updated)
+	if err != nil {
+		t.Fatalf("Update (2e) : %v", err)
+	}
+	if again.ResolvedAt == nil || !again.ResolvedAt.Equal(*updated.ResolvedAt) {
+		t.Fatalf("la date de résolution a changé : %v puis %v", updated.ResolvedAt, again.ResolvedAt)
+	}
+}
+
 func TestListFiltres(t *testing.T) {
 	ctx := context.Background()
 	svc := newTestService(t)
