@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SecuTrack">
+  <defs>
+    <linearGradient id="secutrack-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.55" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3 8 11v16c0 14 9.7 26.4 24 34 14.3-7.6 24-20 24-34V11L32 3z" fill="url(#secutrack-gradient)"/>
+  <path d="M18 34h8l4-9 5 18 4-9h7" fill="none" stroke="#071019" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
