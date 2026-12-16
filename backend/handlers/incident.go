@@ -206,6 +206,45 @@ func (h *IncidentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type statusRequest struct {
+	Status string `json:"status"`
+}
+
+// UpdateStatus : PATCH /api/incidents/{id}/status
+// Permet la clôture rapide depuis la liste (« Marquer comme résolu ») sans
+// ouvrir le formulaire complet. Le corps est {"status":"Résolu"}.
+func (h *IncidentHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+
+	var req statusRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "corps JSON invalide", nil)
+		return
+	}
+
+	req.Status = strings.TrimSpace(req.Status)
+	if !models.Contains(models.Statuses, req.Status) {
+		writeError(w, http.StatusBadRequest, "données invalides",
+			models.ValidationErrors{"status": "valeur autorisée : " + strings.Join(models.Statuses, ", ")})
+		return
+	}
+
+	updated, err := h.service.UpdateStatus(r.Context(), id, req.Status)
+	switch {
+	case errors.Is(err, services.ErrNotFound):
+		writeError(w, http.StatusNotFound, "incident introuvable", nil)
+	case err != nil:
+		log.Printf("PATCH /api/incidents/%d/status : %v", id, err)
+		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
+	default:
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
 // MethodNotAllowed renvoie un 405 JSON avec l'en-tête Allow.
 // Go 1.22 sait produire un 405 tout seul, mais en texte brut : on préfère
 // garder un corps JSON unique pour toute l'API.

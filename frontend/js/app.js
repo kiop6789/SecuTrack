@@ -46,6 +46,7 @@ const els = {
   priorityNodes: collect('[data-priority-count]'),
   totalNode: document.querySelector('[data-stat="total"]'),
   overdueNode: document.querySelector('[data-stat="overdue"]'),
+  mttrNode: document.querySelector('[data-stat="mttr"]'),
   categoryBars: document.getElementById('category-bars'),
   filters: document.getElementById('filters'),
   filterQ: document.getElementById('filter-q'),
@@ -156,7 +157,25 @@ function renderDashboard(incidents) {
     node.textContent = String(countBy(incidents, 'priority', priority));
   }
   els.overdueNode.textContent = String(incidents.filter(isOverdue).length);
+  els.mttrNode.textContent = formatMTTR(incidents);
   renderCategoryBars(incidents);
+}
+
+// MTTR = temps moyen de résolution, calculé sur les incidents Résolu dont la
+// date de résolution est connue (les anciens incidents sans resolvedAt sont
+// ignorés plutôt que comptés comme résolus en 0 minute).
+function formatMTTR(incidents) {
+  const resolved = incidents.filter((incident) => incident.status === 'Résolu' && incident.resolvedAt);
+  if (resolved.length === 0) return '—';
+
+  const totalMs = resolved.reduce(
+    (sum, incident) => sum + (new Date(incident.resolvedAt) - new Date(incident.createdAt)),
+    0
+  );
+  const minutes = Math.round(totalMs / resolved.length / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours > 0 ? `${hours} h ${String(rest).padStart(2, '0')}` : `${minutes} min`;
 }
 
 function renderCategoryBars(incidents) {
@@ -283,6 +302,7 @@ function buildRow(incident) {
   const metaParts = [];
   if (incident.requester) metaParts.push(`Demandeur : ${incident.requester}`);
   if (incident.assignee) metaParts.push(`Assigné à : ${incident.assignee}`);
+  if (incident.resolvedAt) metaParts.push(`Résolu le ${dateFormat.format(new Date(incident.resolvedAt))}`);
   if (metaParts.length > 0) {
     const meta = document.createElement('p');
     meta.className = 'incident-meta';
@@ -330,6 +350,16 @@ function buildRow(incident) {
   btnFollowup.textContent = 'Suivi';
   btnFollowup.addEventListener('click', () => openFollowups(incident));
   tdActions.append(btnFollowup);
+
+  // Clôture rapide : PATCH du statut sans ouvrir le formulaire complet.
+  if (canWrite() && incident.status !== 'Résolu') {
+    const btnResolve = document.createElement('button');
+    btnResolve.type = 'button';
+    btnResolve.className = 'btn btn-ghost';
+    btnResolve.textContent = 'Marquer résolu';
+    btnResolve.addEventListener('click', () => resolveIncident(incident));
+    tdActions.append(btnResolve);
+  }
 
   if (canWrite()) {
     const btnEdit = document.createElement('button');
@@ -475,6 +505,19 @@ function openDelete(incident) {
   deleting = incident.id;
   els.deleteTarget.textContent = incident.title;
   els.deleteDialog.showModal();
+}
+
+async function resolveIncident(incident) {
+  try {
+    await request(`${API}/${incident.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Résolu' }),
+    });
+    await load();
+  } catch (err) {
+    showAlert(err.message);
+  }
 }
 
 async function confirmDelete() {

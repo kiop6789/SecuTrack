@@ -220,6 +220,8 @@ textarea:focus-visible,
   line-height: 1.1;
 }
 
+.stat-value-small { font-size: 24px; margin-top: 12px; }
+
 /* ---------- Pastilles de couleur ---------- */
 
 .dot {

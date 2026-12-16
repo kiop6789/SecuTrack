@@ -85,6 +85,10 @@ func main() {
 	mux.HandleFunc("POST /api/incidents/{id}/followups", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.AddFollowup))
 	mux.HandleFunc("/api/incidents/{id}/followups", handlers.MethodNotAllowed("GET, POST"))
 
+	// Clôture rapide d'un incident (bouton « Marquer comme résolu »).
+	mux.HandleFunc("PATCH /api/incidents/{id}/status", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.UpdateStatus))
+	mux.HandleFunc("/api/incidents/{id}/status", handlers.MethodNotAllowed("PATCH"))
+
 	// Ces deux motifs, sans méthode, captent tout ce que les routes ci-dessus
 	// n'ont pas accepté (PATCH, DELETE sur la collection, etc.) et renvoient
 	// un 405 JSON cohérent avec le reste de l'API.
