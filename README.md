@@ -46,9 +46,19 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 ## 4. Fonctionnalités
 
 - **Tableau de bord** : total des incidents, répartition par statut (Ouvert, En cours,
-  Résolu) et par priorité (Basse, Moyenne, Haute, Critique) — calculé côté navigateur
-  à partir de `GET /api/incidents`.
+  Résolu) et par priorité (Basse, Moyenne, Haute, Critique), nombre d'incidents
+  **en retard**, et **répartition par catégorie** en barres — calculé côté navigateur
+  à partir de `GET /api/incidents`. Les indicateurs portent toujours sur *tous* les
+  incidents ; seul le tableau est restreint par les filtres.
 - **Liste** des incidents, les plus récents en premier, avec badges colorés.
+- **Filtres** : recherche plein texte (titre + description), statut, priorité,
+  catégorie, et période (du / au). Appliqués **côté serveur** en SQL paramétré
+  (`GET /api/incidents?status=...&priority=...&from=...&to=...&q=...`).
+- **Compte à rebours SLA** : un incident de priorité **Haute** ou **Critique** non
+  résolu doit être traité en **60 minutes** ; la colonne « Délai » affiche le temps
+  restant qui diminue chaque seconde, puis « Dépassé » en rouge. La date limite est
+  dérivée de `createdAt` (base de données) : elle survit à un rechargement, aucun
+  état n'est stocké dans le navigateur.
 - **Création** via un formulaire (titre, description, catégorie, priorité, statut).
 - **Modification** via le même formulaire, pré-rempli.
 - **Suppression** avec fenêtre de confirmation.
@@ -150,7 +160,7 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 
 | Méthode | Route | Fonction | Succès |
 |---|---|---|---|
-| GET | `/api/incidents` | Lister (plus récents d'abord) | 200 |
+| GET | `/api/incidents` | Lister (plus récents d'abord), filtres optionnels | 200 |
 | GET | `/api/incidents/{id}` | Consulter | 200 |
 | POST | `/api/incidents` | Créer | 201 + `Location` |
 | PUT | `/api/incidents/{id}` | Modifier (remplacement complet) | 200 |
@@ -195,6 +205,27 @@ curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:8080/api/inc
 
 Aucun endpoint supplémentaire : les compteurs du tableau de bord sont calculés en
 JavaScript à partir de `GET /api/incidents`.
+
+### Filtres de `GET /api/incidents`
+
+Tous les paramètres sont optionnels et combinables (ET logique) :
+
+| Paramètre | Exemple | Règle |
+|---|---|---|
+| `status` | `Ouvert` | valeur de la liste fermée, sinon 400 |
+| `priority` | `Haute` | valeur de la liste fermée, sinon 400 |
+| `category` | `Sécurité` | valeur de la liste fermée, sinon 400 |
+| `from` | `2026-12-16` | date incluse (AAAA-MM-JJ ou RFC 3339) |
+| `to` | `2026-12-16` | date incluse ; une date seule vaut toute la journée |
+| `q` | `vpn` | recherche dans le titre et la description (`LIKE`, jokers échappés) |
+
+Les valeurs sont passées en paramètres SQL (`?`) ; seuls les fragments de requête
+sont concaténés. Les jokers `%` et `_` saisis dans `q` sont échappés — un
+utilisateur qui cherche `100%` n'obtient pas tous les incidents.
+
+Limites connues : `LIKE` de SQLite n'est insensible à la casse que pour l'ASCII
+(« vpn » trouve « VPN », mais « securite » ne trouve pas « Sécurité ») et les dates
+seules sont interprétées dans le fuseau local du serveur.
 
 ## 9. Installation et lancement
 
