@@ -90,6 +90,16 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
   inventée).
 - **Clôture rapide** : bouton « Marquer résolu » sur chaque ligne →
   `PATCH /api/incidents/{id}/status`, sans ouvrir le formulaire d'édition.
+- **Journal d'audit** : chaque action sensible est horodatée avec son auteur
+  (connexion réussie ou échouée, création, modification, suppression, changement
+  de statut, export Excel, ajout de suivi, changement de mot de passe).
+  Consultable sur `/audit.html`, réservé à **Admin** et **RSSI** (403 pour la DSI).
+- **Protection contre la force brute** : après 5 échecs de connexion, le compte
+  et l'IP sont bloqués pendant 15 min (429 + en-tête `Retry-After`). Compteur en
+  mémoire protégé par un `sync.Mutex`.
+- **Changement de mot de passe** : bouton « Mot de passe » → `POST
+  /api/me/password` (mot de passe actuel vérifié, nouveau haché bcrypt, autres
+  sessions du compte fermées).
 
 ## 5. Technologies
 
@@ -137,9 +147,11 @@ SecuTrack/
 │   ├── services/incident.go     les 5 opérations SQL paramétrées
 │   ├── services/followup.go     liste et ajout des commentaires de suivi
 │   ├── services/meta.go         techniciens assignables (Admin/RSSI)
+│   ├── services/audit.go        journal d'audit (écriture, lecture)
 │   ├── services/auth.go         comptes, hachage bcrypt, sessions
 │   ├── handlers/incident.go     HTTP ↔ services : JSON, statuts, erreurs
 │   ├── handlers/followup.go     routes de suivi d'un incident
+│   ├── handlers/audit.go        route /api/audit + helper d'audit
 │   ├── handlers/auth.go         connexion/déconnexion + contrôle des rôles
 │   ├── handlers/export.go       export Excel (.xlsx) via excelize
 │   ├── services/incident_test.go  tests CRUD sur base temporaire
@@ -148,9 +160,11 @@ SecuTrack/
 ├── frontend/
 │   ├── index.html               page principale : tableau de bord, liste, modales
 │   ├── login.html               page de connexion
+│   ├── audit.html               journal d'audit (Admin/RSSI)
 │   ├── css/style.css            thème sombre, badges, responsive
 │   ├── js/app.js                fetch, rendu DOM sécurisé, validation affichée
 │   ├── js/login.js              soumission du formulaire de connexion
+│   ├── js/audit.js              rendu du journal d'audit
 │   └── img/logo.svg             logo vectoriel (source du PNG)
 ├── .github/workflows/ci.yml     CI : go vet + go test
 ├── .env.example                 variables d'environnement (aucun secret)
@@ -202,6 +216,18 @@ pragma `foreign_keys=1` sur la connexion). Les bases créées avant l'ajout de
 `requester`/`assignee` sont migrées automatiquement au démarrage (`ALTER TABLE`
 conditionnel).
 
+Table `audit_logs` (journal d'audit) :
+
+| Champ | Type SQLite | Rôle |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | généré par SQLite |
+| `at` | TEXT NOT NULL | date UTC RFC 3339 de l'action |
+| `actor` | TEXT NOT NULL | nom d'utilisateur (ou identifiant tenté en cas d'échec) |
+| `role` | TEXT NOT NULL | rôle au moment de l'action (`-` si inconnu) |
+| `action` | TEXT NOT NULL | ex. `login_success`, `login_failed`, `incident_created`, `incident_status_changed`, `incident_deleted`, `export_excel`, `password_changed` |
+| `target` | TEXT | id de l'incident, `me`, `incidents`… |
+| `details` | TEXT | complément lisible (titre, `statut Ouvert → Résolu`, nombre d'exportés) |
+
 Les valeurs sont stockées **telles quelles, avec accents** (« Sécurité », « Résolu »).
 Les listes sont définies dans `models/incident.go` (`Categories`, `Priorities`,
 `Statuses`) et exposées par `GET /api/meta` : le frontend remplit ses listes
@@ -226,6 +252,8 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | GET | `/api/incidents/{id}/followups` | Lister le suivi d'un incident | 200 |
 | POST | `/api/incidents/{id}/followups` | Ajouter un commentaire de suivi (`{"content":"..."}`) | 201 |
 | GET | `/api/meta` | Listes de référence (catégories, priorités, statuts, techniciens, SLA) | 200 |
+| GET | `/api/audit` | Journal d'audit (Admin/RSSI seulement) | 200 |
+| POST | `/api/me/password` | Changer son mot de passe (`currentPassword`, `newPassword`) | 204 |
 
 **Erreurs**, toujours en JSON avec le même format :
 
@@ -241,6 +269,7 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | Méthode non autorisée (ex. `PATCH`) | 405 + en-tête `Allow` |
 | Session absente ou expirée | 401 |
 | Rôle insuffisant (DSI qui tente d'écrire) | 403 |
+| Trop de tentatives de connexion (bloqué 15 min) | 429 + `Retry-After` |
 | Erreur inattendue (base, écriture) | 500 |
 
 ### Authentification et rôles
@@ -376,9 +405,11 @@ fermeture/réouverture, filtres (statut, priorité, catégorie, dates, recherche
 passe, session valide, jeton inconnu, déconnexion), demandeur/assigné, suivi
 (liste, ajout, ordre, incident inconnu), et migration d'une base créée dans
 l'ancien schéma, horodatage de résolution (PATCH, réouverture, PUT), filtres
-`assignee`/`overdue` et techniciens assignables (seuls Admin et RSSI le sont).
-Chaque test utilise `t.TempDir()` : la base réelle n'est jamais touchée. La CI
-GitHub Actions rejoue `go vet` + `go test` à chaque PR.
+`assignee`/`overdue`, techniciens assignables (seuls Admin et RSSI le sont),
+journal d'audit, changement de mot de passe (session courante conservée, autres
+fermées) et limiteur de tentatives. Chaque test utilise `t.TempDir()` : la base
+réelle n'est jamais touchée. La CI GitHub Actions rejoue `go vet` + `go test` à
+chaque PR.
 
 ## 10. Base SQLite et persistance
 
@@ -423,6 +454,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `feat/ticket-suivi` | demandeur, technicien assigné, suivi horodaté (façon GLPI) | PR #17 → `main` |
 | `feat/mttr-resolve` | MTTR, horodatage de résolution, clôture rapide (PATCH) | PR #19 → `main` |
 | `feat/meta-quickfilters` | `/api/meta`, techniciens liés aux comptes, raccourcis de filtres | PR #21 → `main` |
+| `feat/audit-security` | journal d'audit, anti-force brute, changement de mot de passe | PR #23 → `main` |
 
 ### Issues
 
@@ -439,6 +471,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #16 | demandeur, technicien assigné, suivi des incidents (façon GLPI) | PR #17 |
 | #18 | MTTR et clôture rapide des incidents (PATCH /status) | PR #19 |
 | #20 | `/api/meta`, techniciens liés aux comptes, raccourcis de filtrage | PR #21 |
+| #22 | journal d'audit, protection force brute, changement de mot de passe | PR #23 |
 
 ### Commits (conventionnels)
 
@@ -459,6 +492,7 @@ feat: export Excel (.xlsx) et bouton d'export
 feat: demandeur, technicien assigné et suivi horodaté des incidents
 feat: MTTR et clôture rapide des incidents (PATCH /status)
 feat: /api/meta, techniciens liés aux comptes et raccourcis de filtrage
+feat: journal d'audit, anti-force brute et changement de mot de passe
 docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
@@ -486,6 +520,10 @@ Suivi horodaté d'un incident (commentaires, auteur, date) :
 
 ![Suivi d'un incident](assets/screenshot-5.png)
 
+Journal d'audit (réservé à Admin et RSSI) :
+
+![Journal d'audit](assets/screenshot-6.png)
+
 Les captures montrent un jeu d'exemples créé pour les besoins de la démonstration :
 l'application démarre, elle, avec une base vide.
 
@@ -493,12 +531,12 @@ l'application démarre, elle, avec une base vide.
 
 Cette application a été développée seule, en temps limité. Ses limites, assumées :
 
-- **Authentification simple** : trois comptes fixes créés au premier démarrage,
-  pas d'interface de gestion des utilisateurs ni de changement de mot de passe
-  depuis l'application, pas de limitation du nombre de tentatives (pas de
-  verrouillage de compte), pas de double authentification. Le cookie n'est pas
-  marqué `Secure` (serveur local en HTTP) ; en production, il faudrait un reverse
-  proxy HTTPS.
+- **Authentification** : trois comptes fixes créés au premier démarrage, pas
+  d'interface de gestion des utilisateurs ; le changement de mot de passe est
+  disponible. Le blocage après 5 échecs (15 min) est **en mémoire** : il retombe
+  au redémarrage et n'est pas partagé entre plusieurs instances. Pas de double
+  authentification. Le cookie n'est pas marqué `Secure` (serveur local en HTTP) ;
+  en production, il faudrait un reverse proxy HTTPS.
 - **Le demandeur reste du texte libre** : il n'est pas relié à un compte (pas de
   notification, pas de file d'attente par technicien, pas d'historique des
   réaffectations). Le technicien assigné, lui, est choisi parmi les comptes
@@ -507,7 +545,8 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
   plus (écarts assumés avec GLPI).
 - **MTTR** : moyenne simple, non pondérée par la priorité ; les incidents résolus
   avant l'ajout de `resolved_at` ne sont pas comptés (pas de valeur inventée).
-- **Pas de journal d'audit** : aucune trace de qui a modifié quoi.
+- **Journal d'audit** : il trace les actions sensibles mais pas les lectures
+  (`GET`) ; il n'est ni exportable ni purgé automatiquement.
 - **Pas de chiffrement** : ni HTTPS, ni chiffrement de la base.
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).
 - **Pas de pagination** : la liste charge tous les incidents (recherche et filtres

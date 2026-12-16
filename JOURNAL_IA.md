@@ -238,3 +238,43 @@ d'aller dans cette direction en tenant compte de ses remarques.
 `<form>` pour la DSI, donc aussi le bouton « Fermer ». Repéré en relisant le code
 avant le test navigateur ; corrigé en masquant seulement la zone de texte et le
 bouton « Ajouter » (le bouton « Fermer » reste visible).
+
+---
+
+## 9. 16/12 — journal d'audit, force brute, changement de mot de passe
+
+**Contexte** : plan sécurité proposé par le formateur (3-4 h).
+
+**Ajouté** (PR #23, issue #22) :
+
+- **Journal d'audit** : table `audit_logs` (auteur, rôle, action, cible, détails,
+  date). Actions tracées : `login_success`, `login_failed`, `logout`,
+  `incident_created`, `incident_updated`, `incident_status_changed`,
+  `incident_deleted`, `export_excel`, `followup_added`, `password_changed`.
+  Page `/audit.html` réservée à Admin/RSSI (les autres rôles sont redirigés et
+  l'API répond 403).
+- **Anti-force brute** : compteur en mémoire protégé par un `sync.Mutex`, clés
+  `user:<nom>` et `ip:<adresse>` ; 5 échecs en 15 min → blocage 15 min, réponse
+  429 avec `Retry-After`. Une connexion réussie remet le compteur à zéro.
+- **Changement de mot de passe** : `POST /api/me/password` (mot de passe actuel
+  vérifié, nouveau haché bcrypt, 8-72 octets) ; les autres sessions de l'utilisateur
+  sont fermées, la session courante reste valide.
+
+**Décisions**
+
+- L'audit est **best-effort** : une panne d'écriture du journal est tracée mais ne
+  fait pas échouer l'action métier.
+- Jamais de mot de passe dans le journal (seulement des métadonnées).
+- Le compteur est **en mémoire** : il retombe au redémarrage et n'est pas partagé
+  entre instances. Assumé pour un serveur unique (écrit dans les limites du README).
+- `X-Forwarded-For` n'est pas utilisé pour identifier l'IP (falsifiable sans proxy
+  de confiance) : on lit `r.RemoteAddr`.
+
+**Erreur de l'IA** : dans `handlers/audit.go`, l'IA avait laissé un import `time`
+inutilisé en le « neutralisant » par `var _ = time.Second` ; nettoyé avant le
+premier commit (le code compile sans ce bricolage).
+
+**Vérifications** : 5 échecs → 6e tentative (même avec le bon mot de passe) en 429
+avec `Retry-After: 900`, 5 `login_failed` en base ; journal consultable par admin,
+403 par DSI, redirection de `/audit.html` pour DSI ; changement de mot de passe :
+ancien refusé, nouveau accepté, autre session fermée.
