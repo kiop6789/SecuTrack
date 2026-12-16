@@ -374,3 +374,103 @@ func TestPersistance(t *testing.T) {
 		t.Fatalf("incident relu %+v", got)
 	}
 }
+
+func TestListFiltreAssigneeEtOverdue(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(filepath.Join(t.TempDir(), "filtres.db"))
+	if err != nil {
+		t.Fatalf("ouverture : %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	auth := services.NewAuthService(db)
+	if _, err := auth.SeedUsers(ctx, "admin1234", "rssi1234", "dsi12345"); err != nil {
+		t.Fatalf("SeedUsers : %v", err)
+	}
+	svc := services.NewIncidentService(db)
+
+	overdue := validIncident("Haute en retard")
+	overdue.Priority = "Haute"
+	overdue.Assignee = "rssi"
+	created, err := svc.Create(ctx, overdue)
+	if err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+	// Reculer la date en base : 2 h > SLA de 60 min.
+	old := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
+	if _, err := db.ExecContext(ctx, `UPDATE incidents SET created_at = ? WHERE id = ?`, old, created.ID); err != nil {
+		t.Fatalf("backdate : %v", err)
+	}
+
+	recent := validIncident("Critique récente")
+	recent.Priority = "Critique"
+	recent.Assignee = "admin"
+	if _, err := svc.Create(ctx, recent); err != nil {
+		t.Fatalf("Create 2 : %v", err)
+	}
+
+	resolved := validIncident("Haute résolue")
+	resolved.Priority = "Haute"
+	resolved.Status = models.StatusResolu
+	if _, err := svc.Create(ctx, resolved); err != nil {
+		t.Fatalf("Create 3 : %v", err)
+	}
+
+	list, err := svc.List(ctx, services.ListFilter{Overdue: true})
+	if err != nil {
+		t.Fatalf("List overdue : %v", err)
+	}
+	if len(list) != 1 || list[0].Title != "Haute en retard" {
+		t.Fatalf("filtre overdue : %d résultat(s) %v", len(list), list)
+	}
+
+	byAssignee, err := svc.List(ctx, services.ListFilter{Assignee: "rssi"})
+	if err != nil {
+		t.Fatalf("List assignee : %v", err)
+	}
+	if len(byAssignee) != 1 || byAssignee[0].Title != "Haute en retard" {
+		t.Fatalf("filtre assignee : %d résultat(s) %v", len(byAssignee), byAssignee)
+	}
+}
+
+func TestAssignableUsernames(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(filepath.Join(t.TempDir(), "meta.db"))
+	if err != nil {
+		t.Fatalf("ouverture : %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	auth := services.NewAuthService(db)
+	if _, err := auth.SeedUsers(ctx, "admin1234", "rssi1234", "dsi12345"); err != nil {
+		t.Fatalf("SeedUsers : %v", err)
+	}
+	svc := services.NewIncidentService(db)
+
+	names, err := svc.AssignableUsernames(ctx)
+	if err != nil {
+		t.Fatalf("AssignableUsernames : %v", err)
+	}
+	if len(names) != 2 || names[0] != "admin" || names[1] != "rssi" {
+		t.Fatalf("techniciens attendus [admin rssi], obtenu %v", names)
+	}
+
+	for _, tc := range []struct {
+		username string
+		want     bool
+	}{
+		{"admin", true},
+		{"rssi", true},
+		{"dsi", false},
+		{"inconnu", false},
+		{"", true},
+	} {
+		got, err := svc.IsAssignable(ctx, tc.username)
+		if err != nil {
+			t.Fatalf("IsAssignable(%q) : %v", tc.username, err)
+		}
+		if got != tc.want {
+			t.Fatalf("IsAssignable(%q) = %v, attendu %v", tc.username, got, tc.want)
+		}
+	}
+}

@@ -345,6 +345,23 @@ textarea:focus-visible,
   border-bottom: 1px solid var(--border-soft);
 }
 
+.quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 22px 0;
+}
+
+.btn-quick {
+  padding: 7px 12px;
+  font-size: 13px;
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.btn-quick:hover { border-color: var(--accent); color: var(--accent); }
+
 .filters .field { min-width: 120px; }
 
 .filters .field-search { flex: 1 1 220px; }

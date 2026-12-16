@@ -28,6 +28,13 @@ const (
 // résolution (champ resolvedAt), ce qui permet de calculer le MTTR.
 const StatusResolu = "Résolu"
 
+// SLAMinutes et SLAPriorities définissent le délai cible : un incident en
+// priorité Haute ou Critique doit être résolu en 60 minutes. Exposés par
+// /api/meta pour que le frontend n'ait pas de copie de cette règle.
+const SLAMinutes = 60
+
+var SLAPriorities = []string{"Haute", "Critique"}
+
 // Incident est un incident informatique suivi par l'équipe.
 // Les tags `json` définissent les noms de champs échangés avec le frontend.
 type Incident struct {
