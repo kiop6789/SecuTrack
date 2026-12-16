@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -51,6 +52,7 @@ func (h *IncidentHandler) Export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	auditFromRequest(r, h.audit, "export_excel", "incidents", fmt.Sprintf("%d incident(s)", len(incidents)))
 	w.WriteHeader(http.StatusOK)
 
 	if _, err := w.Write(buf.Bytes()); err != nil {

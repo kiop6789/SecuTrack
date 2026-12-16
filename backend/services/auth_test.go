@@ -111,3 +111,52 @@ func TestSession(t *testing.T) {
 		t.Fatalf("après déconnexion : %v, attendu ErrInvalidSession", err)
 	}
 }
+
+func TestChangePassword(t *testing.T) {
+	ctx := context.Background()
+	svc := newAuthService(t)
+	if _, err := svc.SeedUsers(ctx, "admin1234", "rssi1234", "dsi12345"); err != nil {
+		t.Fatalf("SeedUsers : %v", err)
+	}
+
+	user, err := svc.Authenticate(ctx, "rssi", "rssi1234")
+	if err != nil {
+		t.Fatalf("Authenticate : %v", err)
+	}
+
+	token, _, err := svc.CreateSession(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("CreateSession 1 : %v", err)
+	}
+	otherToken, _, err := svc.CreateSession(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("CreateSession 2 : %v", err)
+	}
+
+	if err := svc.ChangePassword(ctx, user.ID, "mauvais", "nouveau1234", token); !errors.Is(err, services.ErrWrongPassword) {
+		t.Fatalf("mauvais mot de passe actuel : %v, attendu ErrWrongPassword", err)
+	}
+	if err := svc.ChangePassword(ctx, user.ID, "rssi1234", "court", token); err == nil {
+		t.Fatal("un nouveau mot de passe trop court doit être refusé")
+	}
+
+	if err := svc.ChangePassword(ctx, user.ID, "rssi1234", "nouveau1234", token); err != nil {
+		t.Fatalf("ChangePassword : %v", err)
+	}
+
+	// L'ancien mot de passe est refusé, le nouveau accepté.
+	if _, err := svc.Authenticate(ctx, "rssi", "rssi1234"); !errors.Is(err, services.ErrInvalidCredentials) {
+		t.Fatalf("ancien mot de passe encore accepté : %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, "rssi", "nouveau1234"); err != nil {
+		t.Fatalf("nouveau mot de passe refusé : %v", err)
+	}
+
+	// La session courante reste active, l'autre est fermée.
+	if _, err := svc.UserByToken(ctx, token); err != nil {
+		t.Fatalf("session courante fermée : %v", err)
+	}
+	if _, err := svc.UserByToken(ctx, otherToken); !errors.Is(err, services.ErrInvalidSession) {
+		t.Fatalf("autre session encore active : %v", err)
+	}
+}

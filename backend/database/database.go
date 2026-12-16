@@ -59,6 +59,18 @@ CREATE TABLE IF NOT EXISTS followups (
 );
 
 CREATE INDEX IF NOT EXISTS idx_followups_incident ON followups (incident_id, created_at);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+	id      INTEGER PRIMARY KEY AUTOINCREMENT,
+	at      TEXT NOT NULL,
+	actor   TEXT NOT NULL,
+	role    TEXT NOT NULL,
+	action  TEXT NOT NULL,
+	target  TEXT NOT NULL DEFAULT '',
+	details TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_logs (at DESC, id DESC);
 `
 
 // migrations rattrapent les bases créées avant l'ajout d'une colonne :

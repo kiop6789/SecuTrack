@@ -22,6 +22,8 @@
         <span id="current-user">…</span>
         <span class="user-role" id="current-role"></span>
       </span>
+      <a class="btn btn-ghost" id="link-audit" href="/audit.html" hidden>Journal</a>
+      <button class="btn btn-ghost" id="btn-password" type="button">Mot de passe</button>
       <button class="btn btn-ghost" id="btn-logout" type="button">Déconnexion</button>
       <button class="btn btn-primary" id="btn-new" type="button">Nouvel incident</button>
     </div>
@@ -219,6 +221,33 @@
       <div class="modal-actions">
         <button class="btn btn-ghost" type="button" data-close-followups>Fermer</button>
         <button class="btn btn-primary" type="submit">Ajouter le suivi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Changement de mot de passe -->
+  <dialog class="modal modal-narrow" id="dialog-password" aria-labelledby="password-title">
+    <form id="form-password" novalidate>
+      <h2 id="password-title">Changer mon mot de passe</h2>
+      <div class="field">
+        <label for="password-current">Mot de passe actuel</label>
+        <input id="password-current" name="currentPassword" type="password" autocomplete="current-password">
+        <p class="field-error" data-error-for="currentPassword"></p>
+      </div>
+      <div class="field">
+        <label for="password-new">Nouveau mot de passe</label>
+        <input id="password-new" name="newPassword" type="password" autocomplete="new-password">
+        <p class="field-error" data-error-for="newPassword"></p>
+      </div>
+      <div class="field">
+        <label for="password-confirm">Confirmer le nouveau mot de passe</label>
+        <input id="password-confirm" name="confirm" type="password" autocomplete="new-password">
+        <p class="field-error" data-error-for="confirm"></p>
+      </div>
+      <p class="form-error" id="password-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" data-close-password>Annuler</button>
+        <button class="btn btn-primary" type="submit">Modifier</button>
       </div>
     </form>
   </dialog>

@@ -23,6 +23,8 @@ var (
 	ErrInvalidCredentials = errors.New("identifiants invalides")
 	// ErrInvalidSession : jeton absent, inconnu ou expiré.
 	ErrInvalidSession = errors.New("session invalide")
+	// ErrWrongPassword : le mot de passe actuel fourni est incorrect.
+	ErrWrongPassword = errors.New("mot de passe actuel incorrect")
 )
 
 const (
@@ -176,6 +178,40 @@ func (s *AuthService) UserByToken(ctx context.Context, token string) (models.Use
 func (s *AuthService) DeleteSession(ctx context.Context, token string) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hashToken(token)); err != nil {
 		return fmt.Errorf("suppression de la session : %w", err)
+	}
+	return nil
+}
+
+// ChangePassword vérifie le mot de passe actuel, enregistre le nouveau hash
+// et ferme les AUTRES sessions de l'utilisateur : un mot de passe changé ne
+// doit pas laisser une session volée active ailleurs. La session courante
+// (currentToken) reste valide.
+func (s *AuthService) ChangePassword(ctx context.Context, userID int64, currentPassword, newPassword, currentToken string) error {
+	var hash string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, userID).
+		Scan(&hash); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInvalidSession
+		}
+		return fmt.Errorf("lecture du mot de passe : %w", err)
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(currentPassword)); err != nil {
+		return ErrWrongPassword
+	}
+
+	newHash, err := hashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("nouveau mot de passe : %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, newHash, userID); err != nil {
+		return fmt.Errorf("mise à jour du mot de passe : %w", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`, userID, hashToken(currentToken)); err != nil {
+		return fmt.Errorf("fermeture des autres sessions : %w", err)
 	}
 	return nil
 }

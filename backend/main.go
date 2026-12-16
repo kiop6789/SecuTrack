@@ -27,6 +27,7 @@ import (
 
 	"github.com/kiop6789/SecuTrack/backend/database"
 	"github.com/kiop6789/SecuTrack/backend/handlers"
+	"github.com/kiop6789/SecuTrack/backend/models"
 	"github.com/kiop6789/SecuTrack/backend/services"
 )
 
@@ -57,9 +58,11 @@ func main() {
 			"mots de passe configurables via ADMIN_PASSWORD, RSSI_PASSWORD, DSI_PASSWORD")
 	}
 
+	auditService := services.NewAuditService(db)
 	incidentService := services.NewIncidentService(db)
-	incidentHandler := handlers.NewIncidentHandler(incidentService)
-	authHandler := handlers.NewAuthHandler(authService)
+	incidentHandler := handlers.NewIncidentHandler(incidentService, auditService)
+	authHandler := handlers.NewAuthHandler(authService, auditService)
+	auditHandler := handlers.NewAuditHandler(auditService)
 
 	mux := http.NewServeMux()
 
@@ -67,10 +70,14 @@ func main() {
 	mux.HandleFunc("POST /api/login", authHandler.Login)
 	mux.HandleFunc("POST /api/logout", authHandler.Logout)
 	mux.HandleFunc("GET /api/me", authHandler.Me)
+	mux.HandleFunc("POST /api/me/password", authHandler.RequireAuth(authHandler.ChangePassword))
 
 	// Listes de référence (source unique côté Go) : catégories, priorités,
 	// statuts, règle SLA et techniciens assignables.
 	mux.HandleFunc("GET /api/meta", authHandler.RequireAuth(incidentHandler.Meta))
+
+	// Journal d'audit : Admin et RSSI uniquement.
+	mux.HandleFunc("GET /api/audit", authHandler.RequireRole("Admin", "RSSI")(auditHandler.List))
 
 	// Incidents : lecture pour tous les rôles authentifiés, écriture pour
 	// Admin et RSSI seulement (la DSI consulte et exporte).
@@ -106,6 +113,18 @@ func main() {
 		if (r.URL.Path == "/" || r.URL.Path == "/index.html") && !authHandler.IsAuthenticated(r) {
 			http.Redirect(w, r, "/login.html", http.StatusSeeOther)
 			return
+		}
+		// Le journal d'audit est une page réservée à Admin et RSSI.
+		if r.URL.Path == "/audit.html" {
+			user, ok := authHandler.CurrentUser(r)
+			if !ok {
+				http.Redirect(w, r, "/login.html", http.StatusSeeOther)
+				return
+			}
+			if !models.Contains([]string{"Admin", "RSSI"}, user.Role) {
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
 		}
 		staticFiles.ServeHTTP(w, r)
 	})

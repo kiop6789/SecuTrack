@@ -58,6 +58,11 @@ const els = {
   currentUser: document.getElementById('current-user'),
   currentRole: document.getElementById('current-role'),
   btnLogout: document.getElementById('btn-logout'),
+  btnPassword: document.getElementById('btn-password'),
+  passwordDialog: document.getElementById('dialog-password'),
+  formPassword: document.getElementById('form-password'),
+  passwordError: document.getElementById('password-error'),
+  linkAudit: document.getElementById('link-audit'),
   followupDialog: document.getElementById('dialog-followups'),
   followupForm: document.getElementById('form-followup'),
   followupContent: document.getElementById('followup-content'),
@@ -666,6 +671,7 @@ async function loadMe() {
     els.currentUser.textContent = currentUser.username;
     els.currentRole.textContent = currentUser.role;
     els.btnNew.hidden = !canWrite();
+    els.linkAudit.hidden = !canWrite();
   } catch (_err) {
     // Un 401 a déjà déclenché la redirection vers /login.html.
   }
@@ -678,6 +684,74 @@ async function logout() {
     // On quitte la page même si le serveur n'a pas répondu.
   }
   window.location.replace('/login.html');
+}
+
+// ---------- Changement de mot de passe ----------
+
+function openPasswordDialog() {
+  els.formPassword.reset();
+  clearPasswordErrors();
+  els.passwordDialog.showModal();
+  els.formPassword.elements.currentPassword.focus();
+}
+
+function closePasswordDialog() {
+  els.passwordDialog.close();
+}
+
+function clearPasswordErrors() {
+  els.passwordError.hidden = true;
+  els.passwordError.textContent = '';
+  for (const node of els.formPassword.querySelectorAll('.field-error')) {
+    node.textContent = '';
+  }
+}
+
+function showPasswordError(message) {
+  els.passwordError.textContent = message;
+  els.passwordError.hidden = false;
+}
+
+async function submitPassword(event) {
+  event.preventDefault();
+  clearPasswordErrors();
+
+  const current = els.formPassword.elements.currentPassword.value;
+  const next = els.formPassword.elements.newPassword.value;
+  const confirm = els.formPassword.elements.confirm.value;
+
+  if (!current || !next) {
+    showPasswordError('Tous les champs sont obligatoires.');
+    return;
+  }
+  if (next !== confirm) {
+    els.formPassword.querySelector('[data-error-for="confirm"]').textContent =
+      'Les deux mots de passe ne correspondent pas.';
+    return;
+  }
+
+  const button = els.formPassword.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await request('/api/me/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: current, newPassword: next }),
+    });
+    closePasswordDialog();
+    showAlert('Mot de passe modifié. Les autres sessions ouvertes ont été fermées.');
+  } catch (err) {
+    if (err instanceof ApiError && err.details) {
+      for (const [field, message] of Object.entries(err.details)) {
+        const node = els.formPassword.querySelector(`[data-error-for="${field}"]`);
+        if (node) node.textContent = message;
+      }
+    } else {
+      showPasswordError(err.message);
+    }
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ---------- Initialisation ----------
@@ -766,6 +840,11 @@ async function init() {
   els.deleteDialog.addEventListener('close', () => { deleting = null; });
 
   els.btnLogout.addEventListener('click', logout);
+  els.btnPassword.addEventListener('click', openPasswordDialog);
+  els.formPassword.addEventListener('submit', submitPassword);
+  els.formPassword
+    .querySelector('[data-close-password]')
+    .addEventListener('click', closePasswordDialog);
 
   els.followupForm.addEventListener('submit', submitFollowup);
   els.followupDialog.querySelector('[data-close-followups]').addEventListener('click', closeFollowups);
