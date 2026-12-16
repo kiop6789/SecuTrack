@@ -1,0 +1,157 @@
+# Journal d'utilisation de l'IA — SecuTrack
+
+> **IA réellement utilisée** : un assistant de code (modèle DeepSeek) intégré dans
+> **DeepSeek Harness**, pas Claude. Le cahier des charges mentionne Claude, mais je
+> documente l'outil que j'ai vraiment utilisé : aucune ligne de ce journal ne
+> prétend le contraire.
+>
+> **Mon rôle** : je décide, je pose les questions de conception, je relis le code,
+> je lance les tests et je valide. **Rôle de l'IA** : encadrant technique qui
+> propose, rédige et vérifie.
+>
+> **Projet réalisé individuellement.** Aucune autre personne n'a relu ni validé
+> quoi que ce soit.
+
+---
+
+## 1. Méthode de travail
+
+J'ai suivi une consigne en trois points :
+
+1. travailler par étapes (une étape = un objectif, des fichiers, des commandes, un test) ;
+2. ne jamais livrer tous les fichiers d'un coup ;
+3. à chaque étape, une question de conception à ma charge, et une vérification réelle
+   (sortie de commande) avant de passer à la suivante.
+
+---
+
+## 2. Déroulé chronologique
+
+### 30/11 — Phase 1 : dépôt, branches, Issues
+
+**Prompt fourni** : le cahier des charges complet (rôle d'encadrant, stack imposée,
+barème, planning, règles GitHub), puis la consigne « commence la PHASE 1 ».
+
+**Ce que l'IA a produit** : checklist des exigences, 3 risques techniques, questions
+sur l'environnement, puis le plan Git (dépôt public, branches `main`/`back`/`front`,
+5 Issues, `.gitignore`).
+
+**Difficulté réelle n°1 (voir §4)**: l'IA a conclu que Go n'était pas installé et
+m'a donné des commandes **Windows** (installateur `.msi`, Chocolatey,
+`C:\Users\reza\...`). En reprenant la session sur ma machine réelle, j'ai fait
+revérifier l'environnement : **Arch Linux, Go installé, `gh` authentifié**. Toutes
+ses instructions d'installation étaient donc inutiles. Je les ai écartées.
+
+**Décision** : aller vite sur la mécanique (création du dépôt, des branches, des
+Issues) et garder l'effort pour le code.
+
+### 30/11 — Phase 2 : backend Go
+
+**Ma question de conception / ma réponse** :
+
+> « a) — Le serveur doit créer automatiquement le fichier secutrack.db et la table
+> incidents au premier démarrage afin de garantir une initialisation autonome et un
+> démarrage sans intervention manuelle. »
+
+**Prompt utile n°2** :
+
+> « Les plus récents d'abord (ORDER BY date DESC), afin de consulter immédiatement
+> les incidents les plus récents et de faciliter le suivi des événements en cours. »
+
+L'IA a alors écrit le schéma idempotent, les cinq requêtes SQL paramétrées et les
+handlers. Ce que j'ai retenu de ses propositions :
+
+| Proposition de l'IA | Décision | Raison |
+|---|---|---|
+| Découper en `models` / `database` / `services` / `handlers` | retenue | le handler ne contient aucun SQL, le service aucun `net/http` : testable séparément |
+| `make([]models.Incident, 0)` au lieu de `var liste []...` | retenue | un slice `nil` part en `null` en JSON, le frontend attend `[]` |
+| Motif 405 « maison » en JSON | retenue | le 405 par défaut de Go est en texte brut |
+| `created_at` en `TEXT` RFC 3339 UTC | retenue | tri lexicographique = tri chronologique, pas de dépendance au format du pilote |
+| Création manuelle de la base (option b) | **écartée** | démarrage autonome demandé |
+
+**Choix que j'ai imposés au code** : l'id de l'URL écrase l'id du corps dans `PUT`
+(sinon on peut modifier une autre ressource que celle visée), et `Update` relit la
+ligne pour renvoyer le `createdAt` réel de la base.
+
+### 16/12 — Reprise : frontend, tests, documentation
+
+**Prompt utile n°3** : « reprend la conversation », après deux semaines d'interruption.
+
+L'IA a d'abord **revérifié l'environnement** (leçon de la phase 1), puis livré le
+frontend, les tests et la documentation.
+
+---
+
+## 3. Prompts utiles (récapitulatif)
+
+1. Le cahier des charges initial (rôle, stack, barème, planning, rule « ne génère pas
+   tout le projet ») — cadre toute la collaboration.
+2. « Les plus récents d'abord (ORDER BY date DESC), afin de consulter immédiatement
+   les incidents les plus récents » — décision de tri, appliquée dans `List`.
+3. « a) — Le serveur doit créer automatiquement le fichier secutrack.db et la table
+   incidents au premier démarrage » — décision d'initialisation autonome.
+
+---
+
+## 4. Erreurs réelles de l'IA, et comment elles ont été corrigées
+
+### 4.1 Mauvais diagnostic d'environnement (phase 1)
+
+- **Ce que l'IA a dit** : « Go n'est pas installé », « tu es sous Windows », puis des
+  commandes `choco install golang`.
+- **Comment je l'ai identifié** : ma machine réelle n'était pas celle décrite ; en
+  reprenant la session, j'ai fait vérifier `pwd`, `go version`, `git --version`,
+  `gh --version`.
+- **Correction** : environnement réel = Arch Linux, Go 1.27, Git et `gh` déjà
+  installés et authentifiés. Instructions d'installation abandonnées ; la phase 1 a
+  été refaite sur la vraie machine.
+- **Ce que j'en retiens** : ne jamais accepter une commande d'installation sans avoir
+  vu la sortie de la vérification correspondante.
+
+### 4.2 Une modale toujours visible (frontend)
+
+- **Ce que l'IA a écrit** : `.modal-small { display: flex; ... }`.
+- **Effet** : cette règle écrasait le `display:none` natif de `<dialog>` non ouvert ;
+  la fenêtre de confirmation de suppression s'affichait en bas de page en permanence.
+- **Comment je l'ai identifié** : sur la capture d'écran vérifiée après le rendu —
+  la modale apparaissait alors qu'aucune suppression n'était demandée.
+- **Correction** : `.modal-small[open] { ... }`, puis nouvelle capture pour vérifier
+  que la modale est bien masquée. Le défaut n'a jamais été poussé : il a été corrigé
+  avant le commit `c09fe9d` (interface frontend).
+
+### 4.3 La validation n'était pas autonome (tests Go)
+
+- **Ce que l'IA a écrit** : `Validate()` testait `in.Title == ""`, en comptant sur un
+  appel préalable à `Normalize()` (fait par le handler) pour retirer les espaces.
+- **Comment je l'ai identifié** : le test `titre espaces` a échoué
+  (`Validate() = nil, attendu une erreur sur "title"`). L'API refusait bien ce cas,
+  mais `Validate()` appelée directement l'acceptait.
+- **Correction** : `strings.TrimSpace(in.Title) == ""` dans `Validate` (sans effet de
+  bord), et le test reste en place comme garde-fou.
+- **Pourquoi c'est important** : une validation qui dépend de « l'appelant doit
+  penser à normaliser » n'est pas une validation.
+
+---
+
+## 5. Suggestions rejetées
+
+| Suggestion / option | Décision | Raison |
+|---|---|---|
+| Installer Go via Chocolatey sous Windows | rejetée | l'environnement était Linux avec Go déjà installé |
+| Créer la base à la main (option b) | rejetée | l'énoncé demande un démarrage autonome |
+| Garder `modernc.org/sqlite` v1.63 (dernière version) | rejetée | elle exige Go 1.26 ; un formateur en Go 1.22 n'aurait pas pu lancer le projet. Rétrogradé en v1.35.0 |
+| Ajouter un endpoint `/api/stats` pour le tableau de bord | rejetée | le cahier des charges interdit tout endpoint supplémentaire ; les compteurs sont calculés en JS |
+| Charger `.env` avec une dépendance externe | rejetée | aucune dépendance inutile ; les variables sont lues dans l'environnement |
+
+---
+
+## 6. Ce que je retiens
+
+- L'IA produit vite, mais **c'est la vérification qui trouve les erreurs** (capture
+  d'écran, test rouge, commande de version). Une sortie de commande vaut mieux qu'une
+  affirmation.
+- Les décisions de conception (tri, autonomie de la base, portée de `PUT`) sont ce qui
+  se défend à l'oral : je dois pouvoir les justifier sans relire le code.
+- Sur les points de sécurité, il faut être précis : l'application échappe les contenus
+  affichés et paramètre ses requêtes SQL, mais elle n'a **ni authentification ni
+  journal d'audit** — ce n'est pas un outil « sécurisé » au sens d'un audit.
