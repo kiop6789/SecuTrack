@@ -63,15 +63,18 @@ func (in *Incident) Normalize() {
 func (in *Incident) Validate() error {
 	errs := ValidationErrors{}
 
+	// TrimSpace dans Validate (et pas seulement dans Normalize) : la validation
+	// doit refuser un titre fait d'espaces même si l'appelant a oublié d'appeler
+	// Normalize. Validate reste sans effet de bord : c'est Normalize qui nettoie.
 	switch {
-	case in.Title == "":
+	case strings.TrimSpace(in.Title) == "":
 		errs["title"] = "obligatoire"
 	case utf8.RuneCountInString(in.Title) > MaxTitleLength:
 		errs["title"] = fmt.Sprintf("%d caractères maximum", MaxTitleLength)
 	}
 
 	switch {
-	case in.Description == "":
+	case strings.TrimSpace(in.Description) == "":
 		errs["description"] = "obligatoire"
 	case utf8.RuneCountInString(in.Description) > MaxDescriptionLength:
 		errs["description"] = fmt.Sprintf("%d caractères maximum", MaxDescriptionLength)
