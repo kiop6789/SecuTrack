@@ -1,0 +1,15 @@
+# Rien de ce qui n'est pas nécessaire à la compilation ne part dans le contexte.
+.git
+.github
+.cache
+.env
+
+# Base locale : ne doit jamais entrer dans l'image
+backend/data
+**/*.db
+**/*.db-wal
+**/*.db-shm
+
+# Documentation et captures
+assets
+*.md

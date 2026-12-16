@@ -1,0 +1,28 @@
+# Lancement en une commande :
+#   docker compose up --build
+# puis http://localhost:8080
+#
+# Les mots de passe initiaux sont lus par le serveur au premier démarrage
+# (volume vide). Ils peuvent être surchargés par l'environnement ou un fichier
+# .env local (non versionné).
+
+services:
+  secutrack:
+    build: .
+    image: secutrack:local
+    container_name: secutrack
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      DB_PATH: "/data/secutrack.db"
+      FRONTEND_DIR: "/app/frontend"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-admin1234}"
+      RSSI_PASSWORD: "${RSSI_PASSWORD:-rssi1234}"
+      DSI_PASSWORD: "${DSI_PASSWORD:-dsi12345}"
+    volumes:
+      - secutrack-data:/data
+    restart: unless-stopped
+
+volumes:
+  secutrack-data:

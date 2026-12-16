@@ -29,3 +29,29 @@ jobs:
 
       - name: go test
         run: go test ./...
+
+  docker:
+    name: docker build + démarrage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Construire l'image
+        run: docker build -t secutrack:ci .
+
+      - name: Démarrer le conteneur
+        run: docker run -d --name secutrack-ci -p 8080:8080 secutrack:ci
+
+      - name: Vérifier que le serveur répond
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://localhost:8080/login.html; then
+              echo "SecuTrack répond"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Le serveur n'a pas répondu :"
+          docker logs secutrack-ci
+          exit 1

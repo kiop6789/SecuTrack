@@ -88,7 +88,7 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
   les incidents résolus, affichée en tête du tableau de bord. Les incidents
   antérieurs à l'horodatage de résolution sont exclus du calcul (pas de valeur
   inventée).
-- **Clôture rapide** : bouton « Marquer résolu » sur chaque ligne →
+- **Clôture rapide** : bouton « Résoudre » sur chaque ligne →
   `PATCH /api/incidents/{id}/status`, sans ouvrir le formulaire d'édition.
 - **Journal d'audit** : chaque action sensible est horodatée avec son auteur
   (connexion réussie ou échouée, création, modification, suppression, changement
@@ -112,7 +112,7 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 | Authentification | `golang.org/x/crypto/bcrypt` + sessions en base | mots de passe hachés, jetons de session stockés hachés (SHA-256) |
 | Export | `github.com/xuri/excelize/v2` | vrai `.xlsx` généré côté Go, sans passer par un tableur ou un service externe |
 | Version | Go **1.22 minimum** | exigé par les motifs du `ServeMux` ; testé avec Go 1.27.4 |
-| CI | GitHub Actions | `go vet` + `go test` à chaque PR |
+| CI | GitHub Actions | `go vet` + `go test` + build/démarrage Docker à chaque PR |
 
 ## 6. Architecture générale
 
@@ -135,10 +135,11 @@ Un seul binaire sert **et** l'API (`/api/...`) **et** les fichiers statiques
 SecuTrack/
 ├── assets/
 │   ├── logo.png                 export PNG du logo (512×512) pour le README
-│   ├── screenshot-1.png         capture : tableau de bord + liste
-│   └── screenshot-2.png         capture : formulaire de création
+│   └── screenshot-1…6.png       captures (tableau de bord, formulaire, connexion, DSI, suivi, audit)
 ├── backend/
-│   ├── main.go                  point d'entrée : config, routes, serveur HTTP, logs
+│   ├── main.go                  point d'entrée : config, seed des comptes, lancement HTTP
+│   ├── server/router.go         assemblage des routes + protections (testable)
+│   ├── server/router_test.go    tests HTTP d'intégration (httptest)
 │   ├── go.mod / go.sum          module Go et versions verrouillées
 │   ├── models/incident.go       struct Incident, listes fermées, validation
 │   ├── models/followup.go       struct Followup (commentaire de suivi)
@@ -166,7 +167,10 @@ SecuTrack/
 │   ├── js/login.js              soumission du formulaire de connexion
 │   ├── js/audit.js              rendu du journal d'audit
 │   └── img/logo.svg             logo vectoriel (source du PNG)
-├── .github/workflows/ci.yml     CI : go vet + go test
+├── .github/workflows/ci.yml     CI : go vet + go test + build Docker + healthcheck
+├── Dockerfile                   build multi-stage (Go → alpine non-root, volume /data)
+├── docker-compose.yml           lancement en une commande (docker compose up --build)
+├── .dockerignore
 ├── .env.example                 variables d'environnement (aucun secret)
 ├── .gitignore                   .env, *.db, data/, binaires
 ├── JOURNAL_IA.md                journal d'usage de l'IA (prompts, erreurs, choix)
@@ -408,8 +412,30 @@ l'ancien schéma, horodatage de résolution (PATCH, réouverture, PUT), filtres
 `assignee`/`overdue`, techniciens assignables (seuls Admin et RSSI le sont),
 journal d'audit, changement de mot de passe (session courante conservée, autres
 fermées) et limiteur de tentatives. Chaque test utilise `t.TempDir()` : la base
-réelle n'est jamais touchée. La CI GitHub Actions rejoue `go vet` + `go test` à
-chaque PR.
+réelle n'est jamais touchée.
+
+**Tests HTTP d'intégration** (`backend/server/router_test.go`) : ils passent par
+le handler complet (routes + middlewares) via `httptest` et vérifient 401 sans
+session, **403 de la DSI** sur l'écriture et l'audit, le parcours admin (création,
+clôture `PATCH`, suivi, export `.xlsx`, actions d'audit) et le blocage après
+5 échecs. La CI GitHub Actions rejoue `go vet`, `go test ./...`, construit
+l'image Docker et démarre le conteneur pour vérifier `/login.html`.
+
+### Docker (optionnel)
+
+Sans Go installé, avec Docker :
+
+```bash
+docker compose up --build
+# ou, sans compose :
+docker build -t secutrack .
+docker run -p 8080:8080 -v secutrack-data:/data secutrack
+```
+
+Le Dockerfile est multi-stage (compilation `golang:1.22-alpine`, image finale
+`alpine` non-root), la base vit dans le volume `/data`, et un healthcheck
+interroge `/login.html`. Le job CI `docker` construit l'image, démarre un
+conteneur et vérifie que le serveur répond.
 
 ## 10. Base SQLite et persistance
 
@@ -455,6 +481,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `feat/mttr-resolve` | MTTR, horodatage de résolution, clôture rapide (PATCH) | PR #19 → `main` |
 | `feat/meta-quickfilters` | `/api/meta`, techniciens liés aux comptes, raccourcis de filtres | PR #21 → `main` |
 | `feat/audit-security` | journal d'audit, anti-force brute, changement de mot de passe | PR #23 → `main` |
+| `feat/devops-docker` | tests HTTP d'intégration, Dockerfile, compose, captures finales | PR #25 → `main` |
 
 ### Issues
 
@@ -472,6 +499,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #18 | MTTR et clôture rapide des incidents (PATCH /status) | PR #19 |
 | #20 | `/api/meta`, techniciens liés aux comptes, raccourcis de filtrage | PR #21 |
 | #22 | journal d'audit, protection force brute, changement de mot de passe | PR #23 |
+| #24 | tests HTTP d'intégration et Docker | PR #25 |
 
 ### Commits (conventionnels)
 
@@ -493,6 +521,8 @@ feat: demandeur, technicien assigné et suivi horodaté des incidents
 feat: MTTR et clôture rapide des incidents (PATCH /status)
 feat: /api/meta, techniciens liés aux comptes et raccourcis de filtrage
 feat: journal d'audit, anti-force brute et changement de mot de passe
+test: tests HTTP d'intégration (httptest) et routeur extrait dans server/
+build: Dockerfile multi-stage, docker-compose et job CI Docker
 docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
@@ -555,8 +585,10 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
   tableau de bord s'adaptent, pas les colonnes).
 - **`.env` non chargé automatiquement** : les variables sont lues dans
   l'environnement.
-- **Tests** : le modèle et les services sont couverts ; les handlers HTTP sont
-  vérifiés manuellement (`curl` + navigateur), pas par des tests automatiques.
+- **Tests** : le modèle, les services et les parcours HTTP (intégration
+  `httptest`) sont couverts ; l'interface JavaScript n'a pas de tests
+  automatiques (vérifiée manuellement via `curl` et le protocole de débogage
+  Chromium).
 - **SQLite** : un seul écrivain à la fois — suffisant pour une équipe IT, pas pour une
   forte concurrence.
 
