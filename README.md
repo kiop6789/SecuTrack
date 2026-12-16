@@ -297,53 +297,7 @@ chore: cibler Go 1.22 avec modernc.org/sqlite v1.35.0
 ci: ajouter un workflow GitHub Actions (go vet + go test)
 ```
 
-## 12. Utilisation de l'IA
-
-L'outil réellement utilisé est un assistant de code (modèle DeepSeek) dans
-**DeepSeek Harness**, pas Claude. Le détail complet est dans
-[`JOURNAL_IA.md`](JOURNAL_IA.md) ; le README en reprend l'essentiel.
-
-**Prompts utiles**
-
-1. Le cahier des charges initial (rôle d'encadrant, stack imposée, barème, consigne
-   « ne génère pas tout le projet en une réponse ») — il a cadré toute la démarche :
-   étapes courtes, une question de conception par étape, test avant de continuer.
-2. « Les plus récents d'abord (ORDER BY date DESC), afin de consulter immédiatement
-   les incidents les plus récents et de faciliter le suivi des événements en cours. »
-   — décision de tri appliquée dans `List`.
-3. « a) — Le serveur doit créer automatiquement le fichier secutrack.db et la table
-   incidents au premier démarrage afin de garantir une initialisation autonome et un
-   démarrage sans intervention manuelle. » — décision d'initialisation autonome.
-
-**Retenu** : découpage en couches, `make(..., 0)` pour un JSON `[]` et non `null`,
-405 JSON maison, `created_at` en texte RFC 3339, SQL paramétré partout, échappement
-`textContent`.
-
-**Rejeté** : installer Go via Chocolatey (l'environnement était déjà prêt) ; créer la
-base à la main ; garder le pilote SQLite v1.63 qui exigeait Go 1.26 (rétrogradé en
-v1.35.0 pour rester compatible Go 1.22) ; ajouter un endpoint `/api/stats` (interdit
-par l'énoncé) ; charger `.env` via une dépendance supplémentaire.
-
-## 13. Difficulté rencontrée avec l'IA et résolution
-
-**La validation n'était pas autonome.** L'IA avait écrit `Validate()` en testant
-`in.Title == ""`, en comptant sur un appel préalable à `Normalize()` (fait par le
-handler) pour retirer les espaces. L'API refusait donc bien un titre composé
-d'espaces, mais `Validate()` appelée directement l'acceptait : n'importe quel autre
-appelant aurait pu insérer un titre vide en base.
-
-Je l'ai identifié en lançant les tests : `titre espaces` a échoué
-(`Validate() = nil, attendu une erreur sur "title"`). Correction : `Validate()`
-teste désormais `strings.TrimSpace(in.Title) == ""` (sans modifier la valeur), et le
-test reste comme garde-fou. Commit `fix: refuser un titre ou une description
-composés uniquement d'espaces` (PR #8).
-
-Autre difficulté, corrigée avant toute publication : une règle CSS
-(`.modal-small { display: flex }`) écrasait le `display:none` natif de `<dialog>`, ce
-qui affichait en permanence la fenêtre de confirmation de suppression. Repéré sur la
-capture d'écran, corrigé avec `.modal-small[open]`.
-
-## 14. Captures d'écran
+## 12. Captures d'écran
 
 Tableau de bord et liste :
 
@@ -356,7 +310,7 @@ Formulaire de création :
 Les captures montrent un jeu d'exemples créé pour les besoins de la démonstration :
 l'application démarre, elle, avec une base vide.
 
-## 15. Limites et améliorations possibles
+## 13. Limites et améliorations possibles
 
 Cette application a été développée seule, en temps limité. Ses limites, assumées :
 
