@@ -55,6 +55,9 @@ const els = {
   filterFrom: document.getElementById('filter-from'),
   filterTo: document.getElementById('filter-to'),
   filterReset: document.getElementById('filter-reset'),
+  currentUser: document.getElementById('current-user'),
+  currentRole: document.getElementById('current-role'),
+  btnLogout: document.getElementById('btn-logout'),
 };
 
 function collect(selector) {
@@ -69,6 +72,7 @@ let editingId = null;   // null = création, sinon id de l'incident modifié
 let deleting = null;    // id de l'incident à supprimer
 let allIncidents = [];  // liste complète : alimente les indicateurs du tableau de bord
 let hasActiveFilters = false;
+let currentUser = null; // { id, username, role } de la session courante
 
 // ---------- Accès à l'API ----------
 
@@ -89,6 +93,12 @@ async function request(url, options = {}) {
   }
 
   if (response.status === 204) return null; // DELETE : pas de corps
+
+  // Session absente ou expirée : retour à la page de connexion.
+  if (response.status === 401) {
+    window.location.replace('/login.html');
+    throw new ApiError('Session expirée.');
+  }
 
   let body = null;
   try {
@@ -281,23 +291,25 @@ function buildRow(incident) {
   }
   tr.append(tdDelay);
 
-  // Colonne 7 : actions
+  // Colonne 7 : actions (masquées pour un rôle en lecture seule, la DSI)
   const tdActions = document.createElement('td');
   tdActions.className = 'actions';
 
-  const btnEdit = document.createElement('button');
-  btnEdit.type = 'button';
-  btnEdit.className = 'btn btn-ghost';
-  btnEdit.textContent = 'Modifier';
-  btnEdit.addEventListener('click', () => openForm(incident));
+  if (canWrite()) {
+    const btnEdit = document.createElement('button');
+    btnEdit.type = 'button';
+    btnEdit.className = 'btn btn-ghost';
+    btnEdit.textContent = 'Modifier';
+    btnEdit.addEventListener('click', () => openForm(incident));
 
-  const btnDelete = document.createElement('button');
-  btnDelete.type = 'button';
-  btnDelete.className = 'btn btn-ghost';
-  btnDelete.textContent = 'Supprimer';
-  btnDelete.addEventListener('click', () => openDelete(incident));
+    const btnDelete = document.createElement('button');
+    btnDelete.type = 'button';
+    btnDelete.className = 'btn btn-ghost';
+    btnDelete.textContent = 'Supprimer';
+    btnDelete.addEventListener('click', () => openDelete(incident));
 
-  tdActions.append(btnEdit, btnDelete);
+    tdActions.append(btnEdit, btnDelete);
+  }
   tr.append(tdActions);
 
   return tr;
@@ -455,7 +467,7 @@ function hideAlert() {
   els.alert.textContent = '';
 }
 
-// ---------- Initialisation ----------
+// ---------- Listes déroulantes ----------
 
 function fillSelect(select, values) {
   for (const value of values) {
@@ -465,6 +477,34 @@ function fillSelect(select, values) {
     select.append(option);
   }
 }
+
+// ---------- Session ----------
+
+function canWrite() {
+  return currentUser !== null && ['Admin', 'RSSI'].includes(currentUser.role);
+}
+
+async function loadMe() {
+  try {
+    currentUser = await request('/api/me');
+    els.currentUser.textContent = currentUser.username;
+    els.currentRole.textContent = currentUser.role;
+    els.btnNew.hidden = !canWrite();
+  } catch (_err) {
+    // Un 401 a déjà déclenché la redirection vers /login.html.
+  }
+}
+
+async function logout() {
+  try {
+    await request('/api/logout', { method: 'POST' });
+  } catch (_err) {
+    // On quitte la page même si le serveur n'a pas répondu.
+  }
+  window.location.replace('/login.html');
+}
+
+// ---------- Initialisation ----------
 
 function init() {
   const f = els.form.elements;
@@ -499,7 +539,9 @@ function init() {
     .addEventListener('click', () => els.deleteDialog.close());
   els.deleteDialog.addEventListener('close', () => { deleting = null; });
 
-  load();
+  els.btnLogout.addEventListener('click', logout);
+
+  loadMe().then(() => load());
   setInterval(updateCountdowns, 1000);
 }
 

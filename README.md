@@ -66,6 +66,11 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
   messages d'erreur s'affichent sous le champ concerné.
 - **Échappement** de tout contenu affiché : `textContent`/`createElement`, jamais
   d'`innerHTML` avec des données de l'API (testé avec un titre piégé).
+- **Connexion et rôles** : page de connexion, mots de passe hachés (bcrypt),
+  sessions en cookie `HttpOnly`, et trois rôles — **Admin** (tout), **RSSI**
+  (création/modification/suppression), **DSI** (consultation seule). Les boutons
+  d'écriture sont masqués pour la DSI, et l'API répond 403 si elle tente
+  d'écrire.
 
 ## 5. Technologies
 
@@ -75,6 +80,7 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 | Routage | `http.ServeMux` de Go 1.22+ | motifs `GET /api/incidents/{id}` : aucun routeur externe |
 | Base | SQLite via `modernc.org/sqlite` v1.35.0 | **pur Go, sans CGO** : pas de gcc, pas d'utilitaire `sqlite3` à installer |
 | Frontend | HTML5, CSS3, JavaScript natif | aucun framework, aucune étape de build |
+| Authentification | `golang.org/x/crypto/bcrypt` + sessions en base | mots de passe hachés, jetons de session stockés hachés (SHA-256) |
 | Version | Go **1.22 minimum** | exigé par les motifs du `ServeMux` ; testé avec Go 1.27.4 |
 | CI | GitHub Actions | `go vet` + `go test` à chaque PR |
 
@@ -105,15 +111,21 @@ SecuTrack/
 │   ├── main.go                  point d'entrée : config, routes, serveur HTTP, logs
 │   ├── go.mod / go.sum          module Go et versions verrouillées
 │   ├── models/incident.go       struct Incident, listes fermées, validation
+│   ├── models/user.go           struct User et rôles (Admin, RSSI, DSI)
 │   ├── database/database.go     ouverture SQLite, schéma idempotent, WAL
 │   ├── services/incident.go     les 5 opérations SQL paramétrées
+│   ├── services/auth.go         comptes, hachage bcrypt, sessions
 │   ├── handlers/incident.go     HTTP ↔ services : JSON, statuts, erreurs
+│   ├── handlers/auth.go         connexion/déconnexion + contrôle des rôles
 │   ├── services/incident_test.go  tests CRUD sur base temporaire
+│   ├── services/auth_test.go    tests comptes, mots de passe et sessions
 │   └── data/                    base locale (ignorée par Git, créée au 1er lancement)
 ├── frontend/
-│   ├── index.html               page unique : tableau de bord, liste, modales
+│   ├── index.html               page principale : tableau de bord, liste, modales
+│   ├── login.html               page de connexion
 │   ├── css/style.css            thème sombre, badges, responsive
 │   ├── js/app.js                fetch, rendu DOM sécurisé, validation affichée
+│   ├── js/login.js              soumission du formulaire de connexion
 │   └── img/logo.svg             logo vectoriel (source du PNG)
 ├── .github/workflows/ci.yml     CI : go vet + go test
 ├── .env.example                 variables d'environnement (aucun secret)
@@ -178,7 +190,30 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | JSON illisible, id non numérique, champ obligatoire manquant, valeur hors liste | 400 |
 | Id inexistant | 404 |
 | Méthode non autorisée (ex. `PATCH`) | 405 + en-tête `Allow` |
+| Session absente ou expirée | 401 |
+| Rôle insuffisant (DSI qui tente d'écrire) | 403 |
 | Erreur inattendue (base, écriture) | 500 |
+
+### Authentification et rôles
+
+| Méthode | Route | Fonction | Succès |
+|---|---|---|---|
+| POST | `/api/login` | Ouvrir une session (`username`, `password`) | 200 + cookie `HttpOnly` |
+| POST | `/api/logout` | Fermer la session | 204 |
+| GET | `/api/me` | Utilisateur de la session courante | 200 |
+
+| Rôle | Lecture | Création / modification / suppression | Export |
+|---|---|---|---|
+| `Admin` | oui | oui | oui |
+| `RSSI` | oui | oui | oui |
+| `DSI` | oui | **non (403)** | oui |
+
+Toutes les routes `/api/incidents` exigent une session : sans cookie valide, elles
+renvoient 401. La page d'accueil redirige vers `/login.html` sans session. Le jeton
+de session est un aléa de 32 octets, stocké **haché (SHA-256)** dans la table
+`sessions` : la base ne contient pas de jeton utilisable. Le cookie est `HttpOnly`
+(inaccessible au JavaScript) et `SameSite=Lax` (pas d'envoi sur un POST venu d'un
+autre site).
 
 ### Exemples `curl`
 
@@ -252,6 +287,15 @@ Ouvrir ensuite **http://localhost:8080**.
 | `PORT` | `8080` | port d'écoute HTTP |
 | `DB_PATH` | `./data/secutrack.db` | fichier SQLite (relatif à `backend/`) |
 | `FRONTEND_DIR` | `../frontend` | dossier des fichiers statiques |
+| `ADMIN_PASSWORD` | `admin1234` | mot de passe initial du compte `admin` (rôle Admin) |
+| `RSSI_PASSWORD` | `rssi1234` | mot de passe initial du compte `rssi` (rôle RSSI) |
+| `DSI_PASSWORD` | `dsi12345` | mot de passe initial du compte `dsi` (rôle DSI) |
+
+Au **premier démarrage** (table `users` vide), SecuTrack crée trois comptes :
+`admin` (Admin), `rssi` (RSSI) et `dsi` (DSI). Les mots de passe ci-dessus sont des
+mots de passe de démonstration : change-les via les variables d'environnement
+**avant** le premier démarrage (ils ne sont lus qu'à la création des comptes), puis
+supprime `backend/data/secutrack.db` si tu veux repartir de zéro.
 
 `.env.example` documente ces variables. Le programme ne lit **pas** `.env`
 automatiquement (aucune dépendance ajoutée pour ça) : exporter les variables dans le
@@ -273,8 +317,11 @@ go vet ./...
 Les tests couvrent : validation (obligatoires, longueurs en caractères, accents,
 valeurs hors liste), normalisation, CRUD complet sur une base temporaire,
 `ErrNotFound`, ordre de tri, slice vide non `nil`, persistance après
-fermeture/réouverture. Chaque test utilise `t.TempDir()` : la base réelle n'est
-jamais touchée. La CI GitHub Actions rejoue `go vet` + `go test` à chaque PR.
+fermeture/réouverture, filtres (statut, priorité, catégorie, dates, recherche,
+échappement des jokers) et authentification (création des comptes, mauvais mot de
+passe, session valide, jeton inconnu, déconnexion). Chaque test utilise
+`t.TempDir()` : la base réelle n'est jamais touchée. La CI GitHub Actions rejoue
+`go vet` + `go test` à chaque PR.
 
 ## 10. Base SQLite et persistance
 
@@ -345,8 +392,12 @@ l'application démarre, elle, avec une base vide.
 
 Cette application a été développée seule, en temps limité. Ses limites, assumées :
 
-- **Pas d'authentification** : toute personne qui atteint le serveur peut lire et
-  modifier les incidents. Elle est prévue pour un usage local / réseau de confiance.
+- **Authentification simple** : trois comptes fixes créés au premier démarrage,
+  pas d'interface de gestion des utilisateurs ni de changement de mot de passe
+  depuis l'application, pas de limitation du nombre de tentatives (pas de
+  verrouillage de compte), pas de double authentification. Le cookie n'est pas
+  marqué `Secure` (serveur local en HTTP) ; en production, il faudrait un reverse
+  proxy HTTPS.
 - **Pas de journal d'audit** : aucune trace de qui a modifié quoi.
 - **Pas de chiffrement** : ni HTTPS, ni chiffrement de la base.
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).
