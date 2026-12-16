@@ -5,7 +5,7 @@
 <h1 align="center">SecuTrack</h1>
 
 <p align="center"><strong>Application web de suivi des incidents informatiques d'une équipe IT</strong><br>
-Go · SQLite · HTML/CSS/JS — projet DevOps individuel</p>
+Go · SQLite · HTML/CSS/JS  projet DevOps individuel</p>
 
 ![Interface SecuTrack : tableau de bord et liste des incidents](assets/screenshot-1.png)
 
