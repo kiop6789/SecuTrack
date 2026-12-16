@@ -74,8 +74,13 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 - **Export Excel** : bouton « Exporter Excel » qui télécharge un vrai fichier
   `.xlsx` (OOXML) contenant les incidents, en respectant les filtres actifs.
   Accessible à tous les rôles, DSI comprise.
-- **Demandeur et technicien assigné** (façon ticket GLPI) : deux champs facultatifs
-  sur chaque incident, affichés sous le titre.
+- **Demandeur et technicien assigné** (façon ticket GLPI) : demandeur en texte libre
+  et technicien choisi dans une **liste déroulante de comptes** (Admin et RSSI),
+  affichés sous le titre. L'API refuse un assigné qui n'est pas un compte valide.
+- **Raccourcis de filtrage** en un clic : « Mes tickets assignés », « Critiques en
+  cours », « SLA dépassés » (paramètres `assignee` et `overdue`).
+- **Listes de référence uniques** : catégories, priorités, statuts et règle SLA sont
+  servis par `GET /api/meta` et lus par le frontend — plus de copie Go/JS.
 - **Suivi horodaté** : bouton « Suivi » sur chaque incident → historique des
   commentaires (auteur = utilisateur connecté, date, contenu). Admin et RSSI
   ajoutent des commentaires, la DSI consulte seulement (403 à l'écriture).
@@ -131,6 +136,7 @@ SecuTrack/
 │   ├── database/database.go     ouverture SQLite, schéma idempotent, WAL
 │   ├── services/incident.go     les 5 opérations SQL paramétrées
 │   ├── services/followup.go     liste et ajout des commentaires de suivi
+│   ├── services/meta.go         techniciens assignables (Admin/RSSI)
 │   ├── services/auth.go         comptes, hachage bcrypt, sessions
 │   ├── handlers/incident.go     HTTP ↔ services : JSON, statuts, erreurs
 │   ├── handlers/followup.go     routes de suivi d'un incident
@@ -198,9 +204,10 @@ conditionnel).
 
 Les valeurs sont stockées **telles quelles, avec accents** (« Sécurité », « Résolu »).
 Les listes sont définies dans `models/incident.go` (`Categories`, `Priorities`,
-`Statuses`) et reprises à l'identique dans `frontend/js/app.js` pour remplir les
-listes déroulantes. **Le backend reste la source de vérité** : une valeur hors liste
-est refusée en 400, même si le frontend était contourné.
+`Statuses`) et exposées par `GET /api/meta` : le frontend remplit ses listes
+déroulantes avec cette réponse, sans copie en JavaScript. **Le backend reste la
+source de vérité** : une valeur hors liste est refusée en 400, même si le frontend
+était contourné.
 
 La date est en texte RFC 3339 UTC (`2026-12-16T13:13:41Z`) : c'est lisible, et son
 ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` suffit.
@@ -218,6 +225,7 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | GET | `/api/incidents/export` | Télécharger les incidents en `.xlsx` (mêmes filtres que la liste) | 200 |
 | GET | `/api/incidents/{id}/followups` | Lister le suivi d'un incident | 200 |
 | POST | `/api/incidents/{id}/followups` | Ajouter un commentaire de suivi (`{"content":"..."}`) | 201 |
+| GET | `/api/meta` | Listes de référence (catégories, priorités, statuts, techniciens, SLA) | 200 |
 
 **Erreurs**, toujours en JSON avec le même format :
 
@@ -294,6 +302,8 @@ Tous les paramètres sont optionnels et combinables (ET logique) :
 | `status` | `Ouvert` | valeur de la liste fermée, sinon 400 |
 | `priority` | `Haute` | valeur de la liste fermée, sinon 400 |
 | `category` | `Sécurité` | valeur de la liste fermée, sinon 400 |
+| `assignee` | `rssi` | incidents assignés à ce compte (liste vide si inconnu) |
+| `overdue` | `1` | Haute/Critique non résolus, créés il y a plus de 60 min |
 | `from` | `2026-12-16` | date incluse (AAAA-MM-JJ ou RFC 3339) |
 | `to` | `2026-12-16` | date incluse ; une date seule vaut toute la journée |
 | `q` | `vpn` | recherche dans le titre et la description (`LIKE`, jokers échappés) |
@@ -365,9 +375,10 @@ fermeture/réouverture, filtres (statut, priorité, catégorie, dates, recherche
 échappement des jokers) et authentification (création des comptes, mauvais mot de
 passe, session valide, jeton inconnu, déconnexion), demandeur/assigné, suivi
 (liste, ajout, ordre, incident inconnu), et migration d'une base créée dans
-l'ancien schéma, horodatage de résolution (PATCH, réouverture, PUT). Chaque test
-utilise `t.TempDir()` : la base réelle n'est jamais touchée. La CI GitHub Actions
-rejoue `go vet` + `go test` à chaque PR.
+l'ancien schéma, horodatage de résolution (PATCH, réouverture, PUT), filtres
+`assignee`/`overdue` et techniciens assignables (seuls Admin et RSSI le sont).
+Chaque test utilise `t.TempDir()` : la base réelle n'est jamais touchée. La CI
+GitHub Actions rejoue `go vet` + `go test` à chaque PR.
 
 ## 10. Base SQLite et persistance
 
@@ -411,6 +422,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `feat/export-xlsx` | export Excel (.xlsx) + nouvelles captures | PR #15 → `main` |
 | `feat/ticket-suivi` | demandeur, technicien assigné, suivi horodaté (façon GLPI) | PR #17 → `main` |
 | `feat/mttr-resolve` | MTTR, horodatage de résolution, clôture rapide (PATCH) | PR #19 → `main` |
+| `feat/meta-quickfilters` | `/api/meta`, techniciens liés aux comptes, raccourcis de filtres | PR #21 → `main` |
 
 ### Issues
 
@@ -426,6 +438,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #12 | export Excel et captures supplémentaires | PR #15 |
 | #16 | demandeur, technicien assigné, suivi des incidents (façon GLPI) | PR #17 |
 | #18 | MTTR et clôture rapide des incidents (PATCH /status) | PR #19 |
+| #20 | `/api/meta`, techniciens liés aux comptes, raccourcis de filtrage | PR #21 |
 
 ### Commits (conventionnels)
 
@@ -445,6 +458,7 @@ feat: authentification, sessions et rôles Admin/RSSI/DSI
 feat: export Excel (.xlsx) et bouton d'export
 feat: demandeur, technicien assigné et suivi horodaté des incidents
 feat: MTTR et clôture rapide des incidents (PATCH /status)
+feat: /api/meta, techniciens liés aux comptes et raccourcis de filtrage
 docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
@@ -485,17 +499,17 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
   verrouillage de compte), pas de double authentification. Le cookie n'est pas
   marqué `Secure` (serveur local en HTTP) ; en production, il faudrait un reverse
   proxy HTTPS.
-- **Demandeur et technicien assigné sont du texte libre** : ils ne sont pas reliés
-  aux comptes, il n'y a donc ni notification, ni file d'attente par technicien,
-  ni historique des réaffectations. Pas d'inventaire du parc ni de base de
-  connaissances non plus (écarts assumés avec GLPI).
+- **Le demandeur reste du texte libre** : il n'est pas relié à un compte (pas de
+  notification, pas de file d'attente par technicien, pas d'historique des
+  réaffectations). Le technicien assigné, lui, est choisi parmi les comptes
+  Admin/RSSI ; une valeur textuelle saisie avant cette évolution n'est plus
+  proposée à l'édition. Pas d'inventaire du parc ni de base de connaissances non
+  plus (écarts assumés avec GLPI).
 - **MTTR** : moyenne simple, non pondérée par la priorité ; les incidents résolus
   avant l'ajout de `resolved_at` ne sont pas comptés (pas de valeur inventée).
 - **Pas de journal d'audit** : aucune trace de qui a modifié quoi.
 - **Pas de chiffrement** : ni HTTPS, ni chiffrement de la base.
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).
-- **Listes fermées dupliquées** entre le backend et le frontend : cohérentes
-  aujourd'hui, mais à générer depuis une seule source serait plus sûr.
 - **Pas de pagination** : la liste charge tous les incidents (recherche et filtres
   sont, eux, disponibles) ; à ajouter au-delà de quelques centaines d'incidents.
 - **Frontend** : sur mobile, le tableau défile horizontalement (l'en-tête et le
