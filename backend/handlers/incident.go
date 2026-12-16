@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/kiop6789/SecuTrack/backend/models"
 	"github.com/kiop6789/SecuTrack/backend/services"
@@ -31,15 +33,93 @@ func NewIncidentHandler(s *services.IncidentService) *IncidentHandler {
 	return &IncidentHandler{service: s}
 }
 
-// List : GET /api/incidents
+// List : GET /api/incidents (filtres optionnels : status, priority, category,
+// from, to, q)
 func (h *IncidentHandler) List(w http.ResponseWriter, r *http.Request) {
-	incidents, err := h.service.List(r.Context())
+	filter, err := parseListFilter(r)
+	if err != nil {
+		var validationErrs models.ValidationErrors
+		if errors.As(err, &validationErrs) {
+			writeError(w, http.StatusBadRequest, "filtres invalides", validationErrs)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "filtres invalides", nil)
+		return
+	}
+
+	incidents, err := h.service.List(r.Context(), filter)
 	if err != nil {
 		log.Printf("GET /api/incidents : %v", err)
 		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, incidents)
+}
+
+// parseListFilter lit les paramètres de requête de GET /api/incidents.
+// Renvoie models.ValidationErrors si une valeur est hors liste ou une date
+// illisible : le handler la traduit en 400 avec le détail par paramètre.
+func parseListFilter(r *http.Request) (services.ListFilter, error) {
+	q := r.URL.Query()
+	var f services.ListFilter
+	errs := models.ValidationErrors{}
+
+	f.Status = q.Get("status")
+	if f.Status != "" && !models.Contains(models.Statuses, f.Status) {
+		errs["status"] = "valeur autorisée : " + strings.Join(models.Statuses, ", ")
+	}
+	f.Priority = q.Get("priority")
+	if f.Priority != "" && !models.Contains(models.Priorities, f.Priority) {
+		errs["priority"] = "valeur autorisée : " + strings.Join(models.Priorities, ", ")
+	}
+	f.Category = q.Get("category")
+	if f.Category != "" && !models.Contains(models.Categories, f.Category) {
+		errs["category"] = "valeur autorisée : " + strings.Join(models.Categories, ", ")
+	}
+
+	if v := q.Get("from"); v != "" {
+		t, err := parseFilterDate(v, false)
+		if err != nil {
+			errs["from"] = "date invalide (AAAA-MM-JJ ou RFC 3339)"
+		} else {
+			f.From = t
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		t, err := parseFilterDate(v, true)
+		if err != nil {
+			errs["to"] = "date invalide (AAAA-MM-JJ ou RFC 3339)"
+		} else {
+			f.To = t
+		}
+	}
+	if !f.From.IsZero() && !f.To.IsZero() && f.From.After(f.To) {
+		errs["from"] = "la date de début doit précéder la date de fin"
+	}
+
+	f.Query = strings.TrimSpace(q.Get("q"))
+
+	if len(errs) > 0 {
+		return f, errs
+	}
+	return f, nil
+}
+
+// parseFilterDate accepte une date seule (AAAA-MM-JJ, interprétée dans le
+// fuseau local du serveur) ou un instant RFC 3339. endOfDay transforme une
+// date seule en 23:59:59 pour que la borne "to" inclue toute la journée.
+func parseFilterDate(raw string, endOfDay bool) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", raw, time.Local)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if endOfDay {
+		t = t.Add(24*time.Hour - time.Second)
+	}
+	return t, nil
 }
 
 // Get : GET /api/incidents/{id}

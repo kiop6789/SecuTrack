@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kiop6789/SecuTrack/backend/database"
 	"github.com/kiop6789/SecuTrack/backend/models"
@@ -78,7 +79,7 @@ func TestListTrieDuPlusRecentAuPlusAncien(t *testing.T) {
 		t.Fatalf("Create 2 : %v", err)
 	}
 
-	list, err := svc.List(ctx)
+	list, err := svc.List(ctx, services.ListFilter{})
 	if err != nil {
 		t.Fatalf("List : %v", err)
 	}
@@ -93,7 +94,7 @@ func TestListTrieDuPlusRecentAuPlusAncien(t *testing.T) {
 func TestListVideEstUnSliceNonNil(t *testing.T) {
 	svc := newTestService(t)
 
-	list, err := svc.List(context.Background())
+	list, err := svc.List(context.Background(), services.ListFilter{})
 	if err != nil {
 		t.Fatalf("List : %v", err)
 	}
@@ -166,6 +167,110 @@ func TestDelete(t *testing.T) {
 	// Supprimer une seconde fois doit échouer de la même façon.
 	if err := svc.Delete(ctx, created.ID); !errors.Is(err, services.ErrNotFound) {
 		t.Fatalf("second Delete a renvoyé %v, attendu ErrNotFound", err)
+	}
+}
+
+func TestListFiltres(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+
+	first := validIncident("Switch HS")
+	first.Category = "Réseau"
+	first.Priority = "Haute"
+	first.Status = "Ouvert"
+	if _, err := svc.Create(ctx, first); err != nil {
+		t.Fatalf("Create 1 : %v", err)
+	}
+
+	second := validIncident("Compte bloqué")
+	second.Category = "Compte"
+	second.Priority = "Basse"
+	second.Status = "Résolu"
+	if _, err := svc.Create(ctx, second); err != nil {
+		t.Fatalf("Create 2 : %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		filter services.ListFilter
+		want   int
+	}{
+		{"sans filtre", services.ListFilter{}, 2},
+		{"statut", services.ListFilter{Status: "Ouvert"}, 1},
+		{"priorité", services.ListFilter{Priority: "Basse"}, 1},
+		{"catégorie", services.ListFilter{Category: "Compte"}, 1},
+		{"statut + priorité", services.ListFilter{Status: "Ouvert", Priority: "Haute"}, 1},
+		{"combinaison sans résultat", services.ListFilter{Status: "Ouvert", Priority: "Basse"}, 0},
+		{"recherche dans le titre", services.ListFilter{Query: "switch"}, 1},
+		{"recherche dans la description", services.ListFilter{Query: "test"}, 2},
+		{"recherche sans résultat", services.ListFilter{Query: "introuvable-xyz"}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list, err := svc.List(ctx, tt.filter)
+			if err != nil {
+				t.Fatalf("List : %v", err)
+			}
+			if len(list) != tt.want {
+				t.Fatalf("%d résultat(s), attendu %d", len(list), tt.want)
+			}
+		})
+	}
+}
+
+func TestListFiltresDate(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+
+	if _, err := svc.Create(ctx, validIncident("Daté d'aujourd'hui")); err != nil {
+		t.Fatalf("Create : %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		filter services.ListFilter
+		want   int
+	}{
+		{"depuis une heure", services.ListFilter{From: time.Now().Add(-time.Hour)}, 1},
+		{"jusqu'à dans une heure", services.ListFilter{To: time.Now().Add(time.Hour)}, 1},
+		{"plage dans le futur", services.ListFilter{From: time.Now().Add(time.Hour)}, 0},
+		{"plage dans le passé", services.ListFilter{To: time.Now().Add(-time.Hour)}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list, err := svc.List(ctx, tt.filter)
+			if err != nil {
+				t.Fatalf("List : %v", err)
+			}
+			if len(list) != tt.want {
+				t.Fatalf("%d résultat(s), attendu %d", len(list), tt.want)
+			}
+		})
+	}
+}
+
+// TestListRechercheEchappeLesJokers vérifie qu'un "%" saisi n'est pas
+// interprété comme un joker SQL : sinon la recherche "100%" renverrait tout.
+func TestListRechercheEchappeLesJokers(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+
+	withPercent := validIncident("Sauvegarde 100% terminée")
+	if _, err := svc.Create(ctx, withPercent); err != nil {
+		t.Fatalf("Create 1 : %v", err)
+	}
+	if _, err := svc.Create(ctx, validIncident("Incident ordinaire")); err != nil {
+		t.Fatalf("Create 2 : %v", err)
+	}
+
+	list, err := svc.List(ctx, services.ListFilter{Query: "%"})
+	if err != nil {
+		t.Fatalf("List : %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("recherche \"%%\" : %d résultat(s), attendu 1 (le %% littéral)", len(list))
 	}
 }
 

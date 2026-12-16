@@ -146,9 +146,11 @@ textarea:focus-visible,
 
 .dashboard {
   display: grid;
-  grid-template-columns: 1.6fr repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 14px;
 }
+
+.stat-wide { grid-column: 1 / -1; }
 
 .stat {
   position: relative;
@@ -206,6 +208,47 @@ textarea:focus-visible,
 .dot-haute { background: var(--orange); }
 .dot-critique { background: var(--red); }
 
+/* ---------- Barres de répartition ---------- */
+
+.bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 26px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 28px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.bar-label { color: var(--muted); }
+
+.bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--blue));
+}
+
+.bar-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 /* ---------- Panneau principal ---------- */
 
 .panel {
@@ -259,6 +302,23 @@ textarea:focus-visible,
   color: #ffd7de;
 }
 
+/* ---------- Filtres ---------- */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.filters .field { min-width: 120px; }
+
+.filters .field-search { flex: 1 1 220px; }
+
+.filter-actions { display: flex; gap: 8px; }
+
 /* ---------- Tableau ---------- */
 
 .table-wrap { overflow-x: auto; }
@@ -309,6 +369,17 @@ textarea:focus-visible,
 }
 
 .col-date { white-space: nowrap; font-size: 13px; color: var(--muted); }
+
+.col-delay { white-space: nowrap; }
+
+.countdown {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.countdown.overdue { color: var(--red); }
 
 .actions { text-align: right; white-space: nowrap; }
 
@@ -449,11 +520,6 @@ textarea { resize: vertical; min-height: 96px; }
 }
 
 /* ---------- Responsive ---------- */
-
-@media (max-width: 900px) {
-  .dashboard { grid-template-columns: repeat(2, 1fr); }
-  .stat-total { grid-column: 1 / -1; }
-}
 
 @media (max-width: 620px) {
   .topbar { flex-direction: column; align-items: stretch; }
