@@ -5,6 +5,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -27,10 +28,11 @@ type ErrorResponse struct {
 // IncidentHandler regroupe les handlers des cinq routes.
 type IncidentHandler struct {
 	service *services.IncidentService
+	audit   *services.AuditService
 }
 
-func NewIncidentHandler(s *services.IncidentService) *IncidentHandler {
-	return &IncidentHandler{service: s}
+func NewIncidentHandler(s *services.IncidentService, audit *services.AuditService) *IncidentHandler {
+	return &IncidentHandler{service: s, audit: audit}
 }
 
 // List : GET /api/incidents (filtres optionnels : status, priority, category,
@@ -173,6 +175,7 @@ func (h *IncidentHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	// 201 + Location : l'URL de la ressource créée, convention REST.
 	w.Header().Set("Location", "/api/incidents/"+strconv.FormatInt(created.ID, 10))
+	auditFromRequest(r, h.audit, "incident_created", strconv.FormatInt(created.ID, 10), created.Title)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -194,6 +197,7 @@ func (h *IncidentHandler) Update(w http.ResponseWriter, r *http.Request) {
 	// Sinon un client pourrait modifier une autre ressource que celle visée.
 	incident.ID = id
 
+	before, _ := h.service.Get(r.Context(), id)
 	updated, err := h.service.Update(r.Context(), incident)
 	switch {
 	case errors.Is(err, services.ErrNotFound):
@@ -202,6 +206,9 @@ func (h *IncidentHandler) Update(w http.ResponseWriter, r *http.Request) {
 		log.Printf("PUT /api/incidents/%d : %v", id, err)
 		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
 	default:
+		auditFromRequest(r, h.audit, "incident_updated", strconv.FormatInt(id, 10),
+			fmt.Sprintf("statut %s → %s ; priorité %s → %s",
+				before.Status, updated.Status, before.Priority, updated.Priority))
 		writeJSON(w, http.StatusOK, updated)
 	}
 }
@@ -213,6 +220,7 @@ func (h *IncidentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	before, _ := h.service.Get(r.Context(), id)
 	err := h.service.Delete(r.Context(), id)
 	switch {
 	case errors.Is(err, services.ErrNotFound):
@@ -221,6 +229,7 @@ func (h *IncidentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		log.Printf("DELETE /api/incidents/%d : %v", id, err)
 		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
 	default:
+		auditFromRequest(r, h.audit, "incident_deleted", strconv.FormatInt(id, 10), before.Title)
 		w.WriteHeader(http.StatusNoContent) // 204 : succès, pas de corps
 	}
 }
@@ -252,6 +261,7 @@ func (h *IncidentHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	before, _ := h.service.Get(r.Context(), id)
 	updated, err := h.service.UpdateStatus(r.Context(), id, req.Status)
 	switch {
 	case errors.Is(err, services.ErrNotFound):
@@ -260,6 +270,8 @@ func (h *IncidentHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		log.Printf("PATCH /api/incidents/%d/status : %v", id, err)
 		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
 	default:
+		auditFromRequest(r, h.audit, "incident_status_changed", strconv.FormatInt(id, 10),
+			fmt.Sprintf("statut %s → %s", before.Status, updated.Status))
 		writeJSON(w, http.StatusOK, updated)
 	}
 }

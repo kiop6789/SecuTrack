@@ -503,6 +503,15 @@ textarea:focus-visible,
 
 .modal-small { width: min(440px, calc(100vw - 32px)); }
 
+.modal-narrow { width: min(440px, calc(100vw - 32px)); }
+
+.audit-action {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .modal::backdrop { background: rgba(3, 7, 14, 0.72); backdrop-filter: blur(2px); }
 
 .modal form {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/kiop6789/SecuTrack/backend/models"
 	"github.com/kiop6789/SecuTrack/backend/services"
@@ -75,6 +76,7 @@ func (h *IncidentHandler) AddFollowup(w http.ResponseWriter, r *http.Request) {
 		log.Printf("POST /api/incidents/%d/followups : %v", id, err)
 		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
 	default:
+		auditFromRequest(r, h.audit, "followup_added", strconv.FormatInt(id, 10), "")
 		writeJSON(w, http.StatusCreated, created)
 	}
 }

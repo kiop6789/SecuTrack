@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecuTrack — Journal d'audit</title>
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="SecuTrack — accueil">
+      <img class="brand-logo" src="img/logo.svg" alt="" width="44" height="44">
+      <span class="brand-text">
+        <span class="brand-name">Secu<span class="brand-accent">Track</span></span>
+        <span class="brand-tag">Journal d'audit</span>
+      </span>
+    </a>
+    <div class="topbar-right">
+      <a class="btn btn-ghost" href="/">Retour au tableau de bord</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="audit-title">
+      <header class="panel-head">
+        <div>
+          <h1 id="audit-title">Journal d'audit</h1>
+          <p class="panel-sub" id="audit-count">Chargement…</p>
+        </div>
+        <button class="btn btn-ghost" id="audit-refresh" type="button">Actualiser</button>
+      </header>
+
+      <div class="alert" id="audit-alert" role="alert" hidden></div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Auteur</th>
+              <th scope="col">Rôle</th>
+              <th scope="col">Action</th>
+              <th scope="col">Cible</th>
+              <th scope="col">Détails</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/audit.js" defer></script>
+</body>
+</html>
