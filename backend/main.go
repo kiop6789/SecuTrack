@@ -76,6 +76,10 @@ func main() {
 	mux.HandleFunc("PUT /api/incidents/{id}", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.Update))
 	mux.HandleFunc("DELETE /api/incidents/{id}", authHandler.RequireRole("Admin", "RSSI")(incidentHandler.Delete))
 
+	// Export Excel : segment littéral "export", plus spécifique que {id}
+	// dans le ServeMux de Go 1.22, donc il gagne pour /api/incidents/export.
+	mux.HandleFunc("GET /api/incidents/export", authHandler.RequireAuth(incidentHandler.Export))
+
 	// Ces deux motifs, sans méthode, captent tout ce que les routes ci-dessus
 	// n'ont pas accepté (PATCH, DELETE sur la collection, etc.) et renvoient
 	// un 405 JSON cohérent avec le reste de l'API.

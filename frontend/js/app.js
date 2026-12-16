@@ -55,6 +55,7 @@ const els = {
   filterFrom: document.getElementById('filter-from'),
   filterTo: document.getElementById('filter-to'),
   filterReset: document.getElementById('filter-reset'),
+  btnExport: document.getElementById('btn-export'),
   currentUser: document.getElementById('current-user'),
   currentRole: document.getElementById('current-role'),
   btnLogout: document.getElementById('btn-logout'),
@@ -214,6 +215,14 @@ function buildFilterQuery() {
   if (els.filterFrom.value) params.set('from', els.filterFrom.value);
   if (els.filterTo.value) params.set('to', els.filterTo.value);
   return params;
+}
+
+// Téléchargement du .xlsx : le navigateur envoie le cookie de session et
+// suit l'en-tête Content-Disposition. Les filtres actifs sont appliqués.
+function exportExcel() {
+  const params = buildFilterQuery();
+  const suffix = params.toString() ? `?${params}` : '';
+  window.location.assign(`${API}/export${suffix}`);
 }
 
 // ---------- Délai de résolution (compte à rebours) ----------
@@ -524,6 +533,7 @@ function init() {
     els.filters.reset();
     load();
   });
+  els.btnExport.addEventListener('click', exportExcel);
 
   els.btnNew.addEventListener('click', () => openForm());
   els.form.addEventListener('submit', submitForm);
