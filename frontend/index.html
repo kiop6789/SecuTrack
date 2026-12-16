@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecuTrack — Suivi des incidents informatiques</title>
+  <meta name="description" content="SecuTrack : application web de suivi des incidents informatiques d'une équipe IT.">
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="SecuTrack — accueil">
+      <img class="brand-logo" src="img/logo.svg" alt="" width="44" height="44">
+      <span class="brand-text">
+        <span class="brand-name">Secu<span class="brand-accent">Track</span></span>
+        <span class="brand-tag">Suivi des incidents informatiques</span>
+      </span>
+    </a>
+    <button class="btn btn-primary" id="btn-new" type="button">Nouvel incident</button>
+  </header>
+
+  <main class="layout">
+    <section class="dashboard" aria-label="Tableau de bord">
+      <article class="stat stat-total">
+        <p class="stat-label">Incidents suivis</p>
+        <p class="stat-value" data-stat="total">0</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label"><span class="dot dot-ouvert"></span>Ouvert</p>
+        <p class="stat-value" data-status-count="Ouvert">0</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label"><span class="dot dot-encours"></span>En cours</p>
+        <p class="stat-value" data-status-count="En cours">0</p>
+      </article>
+      <article class="stat">
+        <p class="stat-label"><span class="dot dot-resolu"></span>Résolu</p>
+        <p class="stat-value" data-status-count="Résolu">0</p>
+      </article>
+    </section>
+
+    <section class="panel" aria-labelledby="list-title">
+      <header class="panel-head">
+        <div>
+          <h1 id="list-title">Incidents</h1>
+          <p class="panel-sub" id="list-count">Chargement…</p>
+        </div>
+        <ul class="metrics" aria-label="Répartition par priorité">
+          <li class="metric"><span class="dot dot-basse"></span>Basse <strong data-priority-count="Basse">0</strong></li>
+          <li class="metric"><span class="dot dot-moyenne"></span>Moyenne <strong data-priority-count="Moyenne">0</strong></li>
+          <li class="metric"><span class="dot dot-haute"></span>Haute <strong data-priority-count="Haute">0</strong></li>
+          <li class="metric"><span class="dot dot-critique"></span>Critique <strong data-priority-count="Critique">0</strong></li>
+        </ul>
+      </header>
+
+      <div class="alert" id="alert" role="alert" hidden></div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Incident</th>
+              <th scope="col">Catégorie</th>
+              <th scope="col">Priorité</th>
+              <th scope="col">Statut</th>
+              <th scope="col">Créé le</th>
+              <th scope="col"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="incidents-body"></tbody>
+        </table>
+        <p class="empty" id="empty-state" hidden>Aucun incident enregistré pour le moment.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Formulaire de création / modification -->
+  <dialog class="modal" id="dialog-form" aria-labelledby="form-title">
+    <form id="form-incident" novalidate>
+      <h2 id="form-title">Nouvel incident</h2>
+
+      <div class="field">
+        <label for="field-title">Titre <span class="req" aria-hidden="true">*</span></label>
+        <input id="field-title" name="title" type="text" maxlength="120" autocomplete="off">
+        <p class="field-error" data-error-for="title"></p>
+      </div>
+
+      <div class="field">
+        <label for="field-description">Description <span class="req" aria-hidden="true">*</span></label>
+        <textarea id="field-description" name="description" rows="4" maxlength="2000"></textarea>
+        <p class="field-error" data-error-for="description"></p>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="field-category">Catégorie</label>
+          <select id="field-category" name="category"></select>
+          <p class="field-error" data-error-for="category"></p>
+        </div>
+        <div class="field">
+          <label for="field-priority">Priorité</label>
+          <select id="field-priority" name="priority"></select>
+          <p class="field-error" data-error-for="priority"></p>
+        </div>
+        <div class="field">
+          <label for="field-status">Statut</label>
+          <select id="field-status" name="status"></select>
+          <p class="field-error" data-error-for="status"></p>
+        </div>
+      </div>
+
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" data-close-form>Annuler</button>
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation de suppression -->
+  <dialog class="modal modal-small" id="dialog-delete" aria-labelledby="delete-title">
+    <h2 id="delete-title">Supprimer l'incident ?</h2>
+    <p class="modal-text">Cette action est définitive. L'incident <strong id="delete-target"></strong> sera effacé de la base.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-close-delete>Annuler</button>
+      <button class="btn btn-danger" id="btn-confirm-delete" type="button">Supprimer</button>
+    </div>
+  </dialog>
+
+  <script src="js/app.js" defer></script>
+</body>
+</html>
