@@ -362,7 +362,7 @@ function buildRow(incident) {
     const btnResolve = document.createElement('button');
     btnResolve.type = 'button';
     btnResolve.className = 'btn btn-ghost';
-    btnResolve.textContent = 'Marquer résolu';
+    btnResolve.textContent = 'Résoudre';
     btnResolve.addEventListener('click', () => resolveIncident(incident));
     tdActions.append(btnResolve);
   }
