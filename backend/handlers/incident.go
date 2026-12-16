@@ -77,6 +77,19 @@ func parseListFilter(r *http.Request) (services.ListFilter, error) {
 		errs["category"] = "valeur autorisée : " + strings.Join(models.Categories, ", ")
 	}
 
+	// Un assigné inconnu n'est pas une erreur de filtre : il renvoie simplement
+	// une liste vide. La validation du technicien se fait à l'écriture.
+	f.Assignee = strings.TrimSpace(q.Get("assignee"))
+
+	if v := q.Get("overdue"); v != "" {
+		switch v {
+		case "1", "true":
+			f.Overdue = true
+		default:
+			errs["overdue"] = "valeur attendue : 1"
+		}
+	}
+
 	if v := q.Get("from"); v != "" {
 		t, err := parseFilterDate(v, false)
 		if err != nil {
@@ -147,6 +160,9 @@ func (h *IncidentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !h.assigneeValid(w, r, incident.Assignee) {
+		return
+	}
 
 	created, err := h.service.Create(r.Context(), incident)
 	if err != nil {
@@ -169,6 +185,9 @@ func (h *IncidentHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	incident, ok := decodeAndValidate(w, r)
 	if !ok {
+		return
+	}
+	if !h.assigneeValid(w, r, incident.Assignee) {
 		return
 	}
 	// L'id de l'URL fait foi : un id différent dans le corps est écrasé.
@@ -243,6 +262,48 @@ func (h *IncidentHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, updated)
 	}
+}
+
+// Meta : GET /api/meta — listes de référence fournies par le backend.
+// C'est la source unique : le frontend n'a plus de copie des catégories,
+// priorités, statuts, ni de la règle SLA.
+func (h *IncidentHandler) Meta(w http.ResponseWriter, r *http.Request) {
+	assignees, err := h.service.AssignableUsernames(r.Context())
+	if err != nil {
+		log.Printf("GET /api/meta : %v", err)
+		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"categories":    models.Categories,
+		"priorities":    models.Priorities,
+		"statuses":      models.Statuses,
+		"slaPriorities": models.SLAPriorities,
+		"slaMinutes":    models.SLAMinutes,
+		"assignees":     assignees,
+	})
+}
+
+// assigneeValid vérifie que le technicien assigné est un compte Admin ou RSSI.
+// Renvoie false quand une réponse 400/500 a déjà été écrite.
+func (h *IncidentHandler) assigneeValid(w http.ResponseWriter, r *http.Request, assignee string) bool {
+	if assignee == "" {
+		return true
+	}
+
+	ok, err := h.service.IsAssignable(r.Context(), assignee)
+	if err != nil {
+		log.Printf("vérification du technicien : %v", err)
+		writeError(w, http.StatusInternalServerError, "erreur interne", nil)
+		return false
+	}
+	if !ok {
+		writeError(w, http.StatusBadRequest, "données invalides",
+			models.ValidationErrors{"assignee": "compte inconnu (Admin ou RSSI attendu)"})
+		return false
+	}
+	return true
 }
 
 // MethodNotAllowed renvoie un 405 JSON avec l'en-tête Allow.

@@ -68,6 +68,10 @@ func main() {
 	mux.HandleFunc("POST /api/logout", authHandler.Logout)
 	mux.HandleFunc("GET /api/me", authHandler.Me)
 
+	// Listes de référence (source unique côté Go) : catégories, priorités,
+	// statuts, règle SLA et techniciens assignables.
+	mux.HandleFunc("GET /api/meta", authHandler.RequireAuth(incidentHandler.Meta))
+
 	// Incidents : lecture pour tous les rôles authentifiés, écriture pour
 	// Admin et RSSI seulement (la DSI consulte et exporte).
 	mux.HandleFunc("GET /api/incidents", authHandler.RequireAuth(incidentHandler.List))

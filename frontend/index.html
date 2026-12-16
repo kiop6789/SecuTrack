@@ -75,6 +75,12 @@
 
       <div class="alert" id="alert" role="alert" hidden></div>
 
+      <div class="quick-filters" role="group" aria-label="Filtres rapides">
+        <button class="btn btn-quick" type="button" data-quick="mine">Mes tickets assignés</button>
+        <button class="btn btn-quick" type="button" data-quick="critical">Critiques en cours</button>
+        <button class="btn btn-quick" type="button" data-quick="overdue">SLA dépassés</button>
+      </div>
+
       <form class="filters" id="filters" role="search" aria-label="Filtrer les incidents">
         <div class="field field-search">
           <label for="filter-q">Recherche</label>
@@ -91,6 +97,10 @@
         <div class="field">
           <label for="filter-category">Catégorie</label>
           <select id="filter-category"><option value="">Toutes</option></select>
+        </div>
+        <div class="field">
+          <label for="filter-assignee">Assigné à</label>
+          <select id="filter-assignee"><option value="">Tous</option></select>
         </div>
         <div class="field">
           <label for="filter-from">Du</label>
@@ -146,7 +156,7 @@
         </div>
         <div class="field">
           <label for="field-assignee">Technicien assigné</label>
-          <input id="field-assignee" name="assignee" type="text" maxlength="120" autocomplete="off" placeholder="ex. m.martin">
+          <select id="field-assignee" name="assignee"></select>
           <p class="field-error" data-error-for="assignee"></p>
         </div>
       </div>

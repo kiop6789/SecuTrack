@@ -8,17 +8,14 @@
 
 const API = '/api/incidents';
 
-// Les mêmes listes fermées que le backend (models/incident.go).
-// Le backend reste la source de vérité : une valeur hors liste y est refusée.
-const CATEGORIES = ['Réseau', 'Matériel', 'Compte', 'Application', 'Sécurité', 'Autre'];
-const PRIORITIES = ['Basse', 'Moyenne', 'Haute', 'Critique'];
-const STATUSES = ['Ouvert', 'En cours', 'Résolu'];
-
-// Règle de suivi (SLA) : un incident Haute ou Critique doit être résolu en 1 h.
-// La date limite est dérivée de createdAt (en base), donc elle survit à un
-// rechargement de la page : rien n'est stocké dans le navigateur.
-const SLA_MINUTES = 60;
-const SLA_PRIORITIES = ['Haute', 'Critique'];
+// Listes de référence : chargées depuis GET /api/meta (source unique côté Go,
+// models/incident.go). Aucune copie des catégories/priorités/statuts ici.
+let CATEGORIES = [];
+let PRIORITIES = [];
+let STATUSES = [];
+let SLA_MINUTES = 0;
+let SLA_PRIORITIES = [];
+let ASSIGNEES = [];
 
 // Correspondance valeur -> suffixe de classe CSS (une valeur inconnue tombe
 // sur le style neutre, sans casser l'affichage).
@@ -53,6 +50,7 @@ const els = {
   filterStatus: document.getElementById('filter-status'),
   filterPriority: document.getElementById('filter-priority'),
   filterCategory: document.getElementById('filter-category'),
+  filterAssignee: document.getElementById('filter-assignee'),
   filterFrom: document.getElementById('filter-from'),
   filterTo: document.getElementById('filter-to'),
   filterReset: document.getElementById('filter-reset'),
@@ -83,6 +81,7 @@ let allIncidents = [];  // liste complète : alimente les indicateurs du tableau
 let hasActiveFilters = false;
 let currentUser = null; // { id, username, role } de la session courante
 let followupIncidentId = null; // incident dont le suivi est ouvert
+let overdueOnly = false; // filtre rapide « SLA dépassés » (paramètre overdue=1)
 
 // ---------- Accès à l'API ----------
 
@@ -239,8 +238,10 @@ function buildFilterQuery() {
   if (els.filterStatus.value) params.set('status', els.filterStatus.value);
   if (els.filterPriority.value) params.set('priority', els.filterPriority.value);
   if (els.filterCategory.value) params.set('category', els.filterCategory.value);
+  if (els.filterAssignee.value) params.set('assignee', els.filterAssignee.value);
   if (els.filterFrom.value) params.set('from', els.filterFrom.value);
   if (els.filterTo.value) params.set('to', els.filterTo.value);
+  if (overdueOnly) params.set('overdue', '1');
   return params;
 }
 
@@ -638,7 +639,13 @@ function hideAlert() {
 
 // ---------- Listes déroulantes ----------
 
-function fillSelect(select, values) {
+function fillSelect(select, values, placeholder) {
+  if (placeholder !== undefined) {
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = placeholder;
+    select.append(empty);
+  }
   for (const value of values) {
     const option = document.createElement('option');
     option.value = value;
@@ -675,15 +682,59 @@ async function logout() {
 
 // ---------- Initialisation ----------
 
-function init() {
+// ---------- Listes de référence et filtres rapides ----------
+
+async function loadMeta() {
+  try {
+    const meta = await request('/api/meta');
+    CATEGORIES = meta.categories || [];
+    PRIORITIES = meta.priorities || [];
+    STATUSES = meta.statuses || [];
+    SLA_MINUTES = meta.slaMinutes || 0;
+    SLA_PRIORITIES = meta.slaPriorities || [];
+    ASSIGNEES = meta.assignees || [];
+    return meta;
+  } catch (err) {
+    showAlert(err.message);
+    return null;
+  }
+}
+
+// Filtres en un clic : « Mes tickets assignés », « Critiques en cours »,
+// « SLA dépassés ». Ils ne font que pré-remplir les filtres existants.
+function applyQuickFilter(kind) {
+  els.filters.reset();
+  overdueOnly = false;
+
+  if (kind === 'mine') {
+    if (!currentUser) {
+      showAlert('Session en cours de chargement, réessaie dans un instant.');
+      return;
+    }
+    els.filterAssignee.value = currentUser.username;
+  } else if (kind === 'critical') {
+    els.filterPriority.value = 'Critique';
+    els.filterStatus.value = 'En cours';
+  } else if (kind === 'overdue') {
+    overdueOnly = true;
+  }
+  load();
+}
+
+async function init() {
+  const meta = await loadMeta();
+  if (!meta) return;
+
   const f = els.form.elements;
   fillSelect(f.category, CATEGORIES);
   fillSelect(f.priority, PRIORITIES);
   fillSelect(f.status, STATUSES);
+  fillSelect(f.assignee, ASSIGNEES, 'Non assigné');
 
   fillSelect(els.filterStatus, STATUSES);
   fillSelect(els.filterPriority, PRIORITIES);
   fillSelect(els.filterCategory, CATEGORIES);
+  fillSelect(els.filterAssignee, ASSIGNEES);
 
   els.filters.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -691,9 +742,14 @@ function init() {
   });
   els.filterReset.addEventListener('click', () => {
     els.filters.reset();
+    overdueOnly = false;
     load();
   });
   els.btnExport.addEventListener('click', exportExcel);
+
+  for (const button of document.querySelectorAll('[data-quick]')) {
+    button.addEventListener('click', () => applyQuickFilter(button.dataset.quick));
+  }
 
   els.btnNew.addEventListener('click', () => openForm());
   els.form.addEventListener('submit', submitForm);

@@ -38,9 +38,11 @@ type ListFilter struct {
 	Status   string
 	Priority string
 	Category string
+	Assignee string
 	From     time.Time // borne incluse, si non nulle
 	To       time.Time // borne incluse, si non nulle
 	Query    string    // recherche dans le titre et la description
+	Overdue  bool      // uniquement les incidents Haute/Critique non résolus hors délai
 }
 
 // List renvoie les incidents correspondant au filtre, les plus récents d'abord.
@@ -66,6 +68,10 @@ func (s *IncidentService) List(ctx context.Context, f ListFilter) ([]models.Inci
 		conds = append(conds, "category = ?")
 		args = append(args, f.Category)
 	}
+	if f.Assignee != "" {
+		conds = append(conds, "assignee = ?")
+		args = append(args, f.Assignee)
+	}
 	if !f.From.IsZero() {
 		conds = append(conds, "created_at >= ?")
 		args = append(args, f.From.UTC().Format(timeLayout))
@@ -80,6 +86,18 @@ func (s *IncidentService) List(ctx context.Context, f ListFilter) ([]models.Inci
 		conds = append(conds, `(title LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`)
 		pattern := "%" + escapeLike(f.Query) + "%"
 		args = append(args, pattern, pattern)
+	}
+	if f.Overdue {
+		// SLA dépassé : priorité Haute/Critique, non résolu, créé il y a plus
+		// de SLAMinutes. Le seuil est calculé côté serveur à partir de l'heure
+		// UTC, comme created_at.
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(models.SLAPriorities)), ",")
+		conds = append(conds, fmt.Sprintf("status <> ? AND priority IN (%s) AND created_at <= ?", placeholders))
+		args = append(args, models.StatusResolu)
+		for _, priority := range models.SLAPriorities {
+			args = append(args, priority)
+		}
+		args = append(args, time.Now().UTC().Add(-time.Duration(models.SLAMinutes)*time.Minute).Format(timeLayout))
 	}
 
 	if len(conds) > 0 {
