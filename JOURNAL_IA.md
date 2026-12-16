@@ -278,3 +278,43 @@ premier commit (le code compile sans ce bricolage).
 avec `Retry-After: 900`, 5 `login_failed` en base ; journal consultable par admin,
 403 par DSI, redirection de `/audit.html` pour DSI ; changement de mot de passe :
 ancien refusé, nouveau accepté, autre session fermée.
+
+---
+
+## 10. 16/12 — finition DevOps : tests HTTP, Docker, captures
+
+**Contexte** : dernière partie du plan (tests d'intégration, Dockerfile, captures).
+
+**Ajouté** (PR #25, issue #24) :
+
+- **Tests HTTP d'intégration** (`backend/server/router_test.go`) avec `httptest` :
+  401 sans session, **403 de la DSI** sur POST/PUT/DELETE/PATCH, ajout de suivi et
+  lecture de l'audit ; parcours admin complet (création, clôture `PATCH`, suivi,
+  export `.xlsx` vérifié par ses magic bytes `PK`, actions présentes dans
+  l'audit) ; 429 après 5 échecs de connexion.
+- **Routeur extrait** dans le package `server` (`server.New(db, frontendDir)`) :
+  `main.go` ne fait plus que la configuration, le seed des comptes et le lancement.
+  Sans cette extraction, les tests auraient dû recopier les routes.
+- **Dockerfile multi-stage** (build `golang:1.22-alpine`, image finale `alpine`
+  non-root, volume `/data`, healthcheck) + `docker-compose.yml` + `.dockerignore`.
+- **CI** : job `docker` (build, démarrage du conteneur, `curl` sur `/login.html`) ;
+  c'est ce job qui valide l'image, le démon Docker local n'étant pas accessible
+  sans droits (`permission denied`).
+- **Captures finales** refaites (tableau de bord avec MTTR et filtres rapides,
+  formulaire avec technicien lié, vue DSI, suivi, audit).
+
+**Difficultés réelles**
+
+- `docker compose` n'est pas installé et le démon Docker refuse l'accès
+  (`permission denied`) : l'image a donc été testée **par la CI**, pas en local.
+  Le compose n'a pas pu être exécuté ici.
+- La capture du tableau de bord a montré que la colonne « Incident » était écrasée
+  par les 4 boutons d'action (texte sur 6 lignes). Corrigé : largeur minimale de
+  la colonne titre, marges du tableau réduites, bouton « Marquer résolu » raccourci
+  en « Résoudre ». Nouvelle capture refaite — c'est exactement le genre de défaut
+  qu'une capture vérifiée révèle.
+
+**Erreur de l'IA** : une commande de copie de base (fichier `.db` + `.db-wal`)
+avait écrasé la base cible avec le WAL dans une commande de test (erreur de boucle
+shell), provoquant « file is not a database » — recopiée correctement, aucune
+donnée du dépôt concernée.
