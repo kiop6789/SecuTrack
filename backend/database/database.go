@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS incidents (
 	category    TEXT NOT NULL,
 	priority    TEXT NOT NULL,
 	status      TEXT NOT NULL,
+	requester   TEXT NOT NULL DEFAULT '',
+	assignee    TEXT NOT NULL DEFAULT '',
 	created_at  TEXT NOT NULL
 );
 
@@ -46,7 +48,38 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS followups (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+	author      TEXT NOT NULL,
+	content     TEXT NOT NULL,
+	created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_followups_incident ON followups (incident_id, created_at);
 `
+
+// migrations rattrapent les bases créées avant l'ajout d'une colonne :
+// CREATE TABLE IF NOT EXISTS ne modifie pas une table existante, et un
+// ALTER TABLE ADD COLUMN échouerait si la colonne est déjà là. On vérifie donc
+// d'abord avec PRAGMA table_info.
+var migrations = []struct {
+	table  string
+	column string
+	ddl    string
+}{
+	{
+		table:  "incidents",
+		column: "requester",
+		ddl:    `ALTER TABLE incidents ADD COLUMN requester TEXT NOT NULL DEFAULT ''`,
+	},
+	{
+		table:  "incidents",
+		column: "assignee",
+		ddl:    `ALTER TABLE incidents ADD COLUMN assignee TEXT NOT NULL DEFAULT ''`,
+	},
+}
 
 // Open ouvre le fichier SQLite (il est créé au premier démarrage), vérifie la
 // connexion puis applique le schéma. Le dossier parent est créé au besoin.
@@ -59,7 +92,9 @@ func Open(path string) (*sql.DB, error) {
 	// DSN SQLite : le fichier + des pragmas passés par l'URL.
 	// busy_timeout : attend jusqu'à 5 s si la base est verrouillée au lieu d'échouer.
 	// journal_mode=WAL : lectures concurrentes pendant une écriture.
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	// foreign_keys=1 : indispensable pour que ON DELETE CASCADE sur les
+	// suivis s'applique réellement (SQLite le désactive par défaut).
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -81,6 +116,59 @@ func Open(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("application du schéma : %w", err)
 	}
+	if err := migrate(ctx, db); err != nil {
+		db.Close()
+		return nil, err
+	}
 
 	return db, nil
+}
+
+// migrate applique les ALTER TABLE manquants aux bases existantes.
+func migrate(ctx context.Context, db *sql.DB) error {
+	for _, m := range migrations {
+		exists, err := columnExists(ctx, db, m.table, m.column)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, m.ddl); err != nil {
+			return fmt.Errorf("migration %s.%s : %w", m.table, m.column, err)
+		}
+	}
+	return nil
+}
+
+// columnExists interroge PRAGMA table_info. Les noms de table passés ici
+// viennent du tableau migrations (constantes du code), jamais d'une requête
+// HTTP : il n'y a donc pas de concaténation de donnée utilisateur.
+func columnExists(ctx context.Context, db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return false, fmt.Errorf("lecture du schéma de %s : %w", table, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			defaultV   sql.NullString
+			primaryKey int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultV, &primaryKey); err != nil {
+			return false, fmt.Errorf("lecture du schéma de %s : %w", table, err)
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("parcours du schéma de %s : %w", table, err)
+	}
+	return false, nil
 }

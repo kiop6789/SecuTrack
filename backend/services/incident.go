@@ -30,7 +30,7 @@ func NewIncidentService(db *sql.DB) *IncidentService {
 }
 
 // columns évite de répéter la liste des colonnes, et donc les oublis.
-const columns = `id, title, description, category, priority, status, created_at`
+const columns = `id, title, description, category, priority, status, requester, assignee, created_at`
 
 // ListFilter restreint la liste. Un champ vide (ou une date nulle) est ignoré,
 // ce qui permet de combiner librement les critères.
@@ -140,9 +140,10 @@ func (s *IncidentService) Create(ctx context.Context, inc models.Incident) (mode
 	inc.CreatedAt = time.Now().UTC().Truncate(time.Second)
 
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO incidents (title, description, category, priority, status, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO incidents (title, description, category, priority, status, requester, assignee, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		inc.Title, inc.Description, inc.Category, inc.Priority, inc.Status,
+		inc.Requester, inc.Assignee,
 		inc.CreatedAt.Format(timeLayout))
 	if err != nil {
 		return models.Incident{}, fmt.Errorf("création de l'incident : %w", err)
@@ -161,9 +162,11 @@ func (s *IncidentService) Create(ctx context.Context, inc models.Incident) (mode
 func (s *IncidentService) Update(ctx context.Context, inc models.Incident) (models.Incident, error) {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE incidents
-		    SET title = ?, description = ?, category = ?, priority = ?, status = ?
+		    SET title = ?, description = ?, category = ?, priority = ?, status = ?,
+		        requester = ?, assignee = ?
 		  WHERE id = ?`,
-		inc.Title, inc.Description, inc.Category, inc.Priority, inc.Status, inc.ID)
+		inc.Title, inc.Description, inc.Category, inc.Priority, inc.Status,
+		inc.Requester, inc.Assignee, inc.ID)
 	if err != nil {
 		return models.Incident{}, fmt.Errorf("modification de l'incident %d : %w", inc.ID, err)
 	}
@@ -210,7 +213,7 @@ func scanIncident(s scanner) (models.Incident, error) {
 		createdAt string
 	)
 	if err := s.Scan(&inc.ID, &inc.Title, &inc.Description, &inc.Category,
-		&inc.Priority, &inc.Status, &createdAt); err != nil {
+		&inc.Priority, &inc.Status, &inc.Requester, &inc.Assignee, &createdAt); err != nil {
 		return models.Incident{}, err
 	}
 

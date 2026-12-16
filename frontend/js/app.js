@@ -59,6 +59,13 @@ const els = {
   currentUser: document.getElementById('current-user'),
   currentRole: document.getElementById('current-role'),
   btnLogout: document.getElementById('btn-logout'),
+  followupDialog: document.getElementById('dialog-followups'),
+  followupForm: document.getElementById('form-followup'),
+  followupContent: document.getElementById('followup-content'),
+  followupError: document.getElementById('followup-error'),
+  followupsList: document.getElementById('followups-list'),
+  followupsEmpty: document.getElementById('followups-empty'),
+  followupsIncident: document.getElementById('followups-incident'),
 };
 
 function collect(selector) {
@@ -74,6 +81,7 @@ let deleting = null;    // id de l'incident à supprimer
 let allIncidents = [];  // liste complète : alimente les indicateurs du tableau de bord
 let hasActiveFilters = false;
 let currentUser = null; // { id, username, role } de la session courante
+let followupIncidentId = null; // incident dont le suivi est ouvert
 
 // ---------- Accès à l'API ----------
 
@@ -270,6 +278,17 @@ function buildRow(incident) {
   desc.className = 'incident-desc';
   desc.textContent = incident.description;
   tdTitle.append(title, desc);
+
+  // Demandeur / technicien assigné (champs façon GLPI), s'ils sont renseignés.
+  const metaParts = [];
+  if (incident.requester) metaParts.push(`Demandeur : ${incident.requester}`);
+  if (incident.assignee) metaParts.push(`Assigné à : ${incident.assignee}`);
+  if (metaParts.length > 0) {
+    const meta = document.createElement('p');
+    meta.className = 'incident-meta';
+    meta.textContent = metaParts.join(' · ');
+    tdTitle.append(meta);
+  }
   tr.append(tdTitle);
 
   // Colonne 2 : catégorie
@@ -303,6 +322,14 @@ function buildRow(incident) {
   // Colonne 7 : actions (masquées pour un rôle en lecture seule, la DSI)
   const tdActions = document.createElement('td');
   tdActions.className = 'actions';
+
+  // Le suivi est consultable par tous les rôles.
+  const btnFollowup = document.createElement('button');
+  btnFollowup.type = 'button';
+  btnFollowup.className = 'btn btn-ghost';
+  btnFollowup.textContent = 'Suivi';
+  btnFollowup.addEventListener('click', () => openFollowups(incident));
+  tdActions.append(btnFollowup);
 
   if (canWrite()) {
     const btnEdit = document.createElement('button');
@@ -358,6 +385,8 @@ function openForm(incident = null) {
   f.category.value = incident ? incident.category : CATEGORIES[0];
   f.priority.value = incident ? incident.priority : PRIORITIES[0];
   f.status.value = incident ? incident.status : STATUSES[0];
+  f.requester.value = incident ? incident.requester || '' : '';
+  f.assignee.value = incident ? incident.assignee || '' : '';
 
   els.formDialog.showModal();
   f.title.focus();
@@ -380,6 +409,8 @@ async function submitForm(event) {
     category: f.category.value,
     priority: f.priority.value,
     status: f.status.value,
+    requester: f.requester.value,
+    assignee: f.assignee.value,
   };
 
   const submit = els.form.querySelector('button[type="submit"]');
@@ -462,6 +493,92 @@ async function confirmDelete() {
     deleting = null;
     els.confirmDelete.disabled = false;
   }
+}
+
+// ---------- Suivi d'un incident (commentaires horodatés) ----------
+
+async function openFollowups(incident) {
+  followupIncidentId = incident.id;
+  els.followupsIncident.textContent = incident.title;
+  els.followupError.hidden = true;
+  els.followupContent.value = '';
+  // La DSI consulte le suivi mais ne peut pas écrire (l'API renvoie 403).
+  els.followupContent.hidden = !canWrite();
+  els.followupForm.querySelector('button[type="submit"]').hidden = !canWrite();
+  els.followupDialog.showModal();
+  await loadFollowups(incident.id);
+}
+
+async function loadFollowups(incidentId) {
+  try {
+    const followups = await request(`${API}/${incidentId}/followups`);
+    renderFollowups(followups);
+  } catch (err) {
+    showFollowupError(err.message);
+  }
+}
+
+function renderFollowups(followups) {
+  els.followupsList.replaceChildren();
+  els.followupsEmpty.hidden = followups.length > 0;
+
+  for (const followup of followups) {
+    const li = document.createElement('li');
+
+    const meta = document.createElement('div');
+    meta.className = 'followup-meta';
+    const author = document.createElement('span');
+    author.className = 'followup-author';
+    author.textContent = followup.author;
+    const date = document.createElement('span');
+    date.textContent = dateFormat.format(new Date(followup.createdAt));
+    meta.append(author, date);
+
+    const content = document.createElement('div');
+    content.className = 'followup-content';
+    content.textContent = followup.content;
+
+    li.append(meta, content);
+    els.followupsList.append(li);
+  }
+}
+
+async function submitFollowup(event) {
+  event.preventDefault();
+  els.followupError.hidden = true;
+
+  const content = els.followupContent.value.trim();
+  if (!content) {
+    showFollowupError('Le commentaire est vide.');
+    return;
+  }
+
+  const button = els.followupForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+
+  try {
+    await request(`${API}/${followupIncidentId}/followups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    els.followupContent.value = '';
+    await loadFollowups(followupIncidentId);
+  } catch (err) {
+    showFollowupError(err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showFollowupError(message) {
+  els.followupError.textContent = message;
+  els.followupError.hidden = false;
+}
+
+function closeFollowups() {
+  els.followupDialog.close();
+  followupIncidentId = null;
 }
 
 // ---------- Messages ----------
@@ -550,6 +667,10 @@ function init() {
   els.deleteDialog.addEventListener('close', () => { deleting = null; });
 
   els.btnLogout.addEventListener('click', logout);
+
+  els.followupForm.addEventListener('submit', submitFollowup);
+  els.followupDialog.querySelector('[data-close-followups]').addEventListener('click', closeFollowups);
+  els.followupDialog.addEventListener('close', () => { followupIncidentId = null; });
 
   loadMe().then(() => load());
   setInterval(updateCountdowns, 1000);

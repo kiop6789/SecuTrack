@@ -74,6 +74,11 @@ existent pour cela, mais l'outil reste un outil de **suivi**, pas de détection.
 - **Export Excel** : bouton « Exporter Excel » qui télécharge un vrai fichier
   `.xlsx` (OOXML) contenant les incidents, en respectant les filtres actifs.
   Accessible à tous les rôles, DSI comprise.
+- **Demandeur et technicien assigné** (façon ticket GLPI) : deux champs facultatifs
+  sur chaque incident, affichés sous le titre.
+- **Suivi horodaté** : bouton « Suivi » sur chaque incident → historique des
+  commentaires (auteur = utilisateur connecté, date, contenu). Admin et RSSI
+  ajoutent des commentaires, la DSI consulte seulement (403 à l'écriture).
 
 ## 5. Technologies
 
@@ -115,11 +120,14 @@ SecuTrack/
 │   ├── main.go                  point d'entrée : config, routes, serveur HTTP, logs
 │   ├── go.mod / go.sum          module Go et versions verrouillées
 │   ├── models/incident.go       struct Incident, listes fermées, validation
+│   ├── models/followup.go       struct Followup (commentaire de suivi)
 │   ├── models/user.go           struct User et rôles (Admin, RSSI, DSI)
 │   ├── database/database.go     ouverture SQLite, schéma idempotent, WAL
 │   ├── services/incident.go     les 5 opérations SQL paramétrées
+│   ├── services/followup.go     liste et ajout des commentaires de suivi
 │   ├── services/auth.go         comptes, hachage bcrypt, sessions
 │   ├── handlers/incident.go     HTTP ↔ services : JSON, statuts, erreurs
+│   ├── handlers/followup.go     routes de suivi d'un incident
 │   ├── handlers/auth.go         connexion/déconnexion + contrôle des rôles
 │   ├── handlers/export.go       export Excel (.xlsx) via excelize
 │   ├── services/incident_test.go  tests CRUD sur base temporaire
@@ -162,7 +170,24 @@ Table `incidents` :
 | `category` | TEXT NOT NULL | Réseau, Matériel, Compte, Application, Sécurité, Autre |
 | `priority` | TEXT NOT NULL | Basse, Moyenne, Haute, Critique |
 | `status` | TEXT NOT NULL | Ouvert, En cours, Résolu |
+| `requester` | TEXT NOT NULL DEFAULT '' | demandeur (facultatif, 120 caractères max) |
+| `assignee` | TEXT NOT NULL DEFAULT '' | technicien assigné (facultatif, 120 caractères max) |
 | `created_at` | TEXT NOT NULL | date UTC RFC 3339, générée par le serveur |
+
+Table `followups` (commentaires de suivi d'un incident) :
+
+| Champ | Type SQLite | Règle |
+|---|---|---|
+| `id` | INTEGER PRIMARY KEY AUTOINCREMENT | généré par SQLite |
+| `incident_id` | INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE | incident rattaché |
+| `author` | TEXT NOT NULL | nom d'utilisateur de la **session** (jamais le corps de la requête) |
+| `content` | TEXT NOT NULL | obligatoire, 2000 caractères max |
+| `created_at` | TEXT NOT NULL | date UTC RFC 3339, générée par le serveur |
+
+Un incident supprimé supprime ses suivis (`ON DELETE CASCADE`, activé par le
+pragma `foreign_keys=1` sur la connexion). Les bases créées avant l'ajout de
+`requester`/`assignee` sont migrées automatiquement au démarrage (`ALTER TABLE`
+conditionnel).
 
 Les valeurs sont stockées **telles quelles, avec accents** (« Sécurité », « Résolu »).
 Les listes sont définies dans `models/incident.go` (`Categories`, `Priorities`,
@@ -183,6 +208,8 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | PUT | `/api/incidents/{id}` | Modifier (remplacement complet) | 200 |
 | DELETE | `/api/incidents/{id}` | Supprimer | 204 |
 | GET | `/api/incidents/export` | Télécharger les incidents en `.xlsx` (mêmes filtres que la liste) | 200 |
+| GET | `/api/incidents/{id}/followups` | Lister le suivi d'un incident | 200 |
+| POST | `/api/incidents/{id}/followups` | Ajouter un commentaire de suivi (`{"content":"..."}`) | 201 |
 
 **Erreurs**, toujours en JSON avec le même format :
 
@@ -213,6 +240,9 @@ ordre alphabétique est l'ordre chronologique, donc `ORDER BY created_at DESC` s
 | `Admin` | oui | oui | oui |
 | `RSSI` | oui | oui | oui |
 | `DSI` | oui | **non (403)** | oui |
+
+Les commentaires de suivi suivent la même règle : Admin et RSSI ajoutent, la DSI
+consulte.
 
 Toutes les routes `/api/incidents` exigent une session : sans cookie valide, elles
 renvoient 401. La page d'accueil redirige vers `/login.html` sans session. Le jeton
@@ -325,9 +355,10 @@ valeurs hors liste), normalisation, CRUD complet sur une base temporaire,
 `ErrNotFound`, ordre de tri, slice vide non `nil`, persistance après
 fermeture/réouverture, filtres (statut, priorité, catégorie, dates, recherche,
 échappement des jokers) et authentification (création des comptes, mauvais mot de
-passe, session valide, jeton inconnu, déconnexion). Chaque test utilise
-`t.TempDir()` : la base réelle n'est jamais touchée. La CI GitHub Actions rejoue
-`go vet` + `go test` à chaque PR.
+passe, session valide, jeton inconnu, déconnexion), demandeur/assigné, suivi
+(liste, ajout, ordre, incident inconnu), et migration d'une base créée dans
+l'ancien schéma. Chaque test utilise `t.TempDir()` : la base réelle n'est jamais
+touchée. La CI GitHub Actions rejoue `go vet` + `go test` à chaque PR.
 
 ## 10. Base SQLite et persistance
 
@@ -340,6 +371,14 @@ passe, session valide, jeton inconnu, déconnexion). Chaque test utilise
 - Persistance vérifiée : créer un incident, arrêter le serveur (`Ctrl+C`), le
   relancer, l'incident est toujours là. Le test `TestPersistance` automatise ce
   scénario.
+- **Migrations** : au démarrage, `PRAGMA table_info` vérifie la présence des
+  colonnes `requester` et `assignee` sur `incidents` et fait un
+  `ALTER TABLE ADD COLUMN` si elles manquent. Une base créée par une version
+  précédente est donc mise à niveau sans perdre ses incidents (test
+  `TestMigrationAjouteLesColonnes`).
+- **Suivis** : la table `followups` est liée à `incidents` avec
+  `ON DELETE CASCADE` et le pragma `foreign_keys=1` est posé sur la connexion ;
+  supprimer un incident supprime ses commentaires (vérifié : 0 suivi orphelin).
 
 ## 11. Organisation GitHub
 
@@ -358,6 +397,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | `feat/filtres-timer` | filtres, compte à rebours SLA, tableau de bord enrichi | PR #13 → `main` |
 | `feat/auth` | connexion, sessions, rôles Admin / RSSI / DSI | PR #14 → `main` |
 | `feat/export-xlsx` | export Excel (.xlsx) + nouvelles captures | PR #15 → `main` |
+| `feat/ticket-suivi` | demandeur, technicien assigné, suivi horodaté (façon GLPI) | PR #17 → `main` |
 
 ### Issues
 
@@ -371,6 +411,7 @@ PR contiennent une **auto-revue** (checklist). Aucune autre personne n'est créd
 | #10 | filtres, compte à rebours SLA, tableau de bord enrichi | PR #13 |
 | #11 | authentification et rôles Admin / RSSI / DSI | PR #14 |
 | #12 | export Excel et captures supplémentaires | PR #15 |
+| #16 | demandeur, technicien assigné, suivi des incidents (façon GLPI) | PR #17 |
 
 ### Commits (conventionnels)
 
@@ -388,6 +429,7 @@ ci: ajouter un workflow GitHub Actions (go vet + go test)
 feat: filtres serveur, compte à rebours SLA et tableau de bord enrichi
 feat: authentification, sessions et rôles Admin/RSSI/DSI
 feat: export Excel (.xlsx) et bouton d'export
+feat: demandeur, technicien assigné et suivi horodaté des incidents
 docs: documenter les filtres et le compte à rebours
 docs: documenter la connexion, les rôles et les mots de passe initiaux
 ```
@@ -411,6 +453,10 @@ Vue **DSI** : consultation et export seulement, les boutons d'écriture sont mas
 
 ![Vue DSI en lecture seule](assets/screenshot-4.png)
 
+Suivi horodaté d'un incident (commentaires, auteur, date) :
+
+![Suivi d'un incident](assets/screenshot-5.png)
+
 Les captures montrent un jeu d'exemples créé pour les besoins de la démonstration :
 l'application démarre, elle, avec une base vide.
 
@@ -424,6 +470,10 @@ Cette application a été développée seule, en temps limité. Ses limites, ass
   verrouillage de compte), pas de double authentification. Le cookie n'est pas
   marqué `Secure` (serveur local en HTTP) ; en production, il faudrait un reverse
   proxy HTTPS.
+- **Demandeur et technicien assigné sont du texte libre** : ils ne sont pas reliés
+  aux comptes, il n'y a donc ni notification, ni file d'attente par technicien,
+  ni historique des réaffectations. Pas d'inventaire du parc ni de base de
+  connaissances non plus (écarts assumés avec GLPI).
 - **Pas de journal d'audit** : aucune trace de qui a modifié quoi.
 - **Pas de chiffrement** : ni HTTPS, ni chiffrement de la base.
 - **`PUT` remplace tous les champs** (pas de mise à jour partielle `PATCH`).

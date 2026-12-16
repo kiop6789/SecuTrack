@@ -21,6 +21,7 @@ var (
 const (
 	MaxTitleLength       = 120
 	MaxDescriptionLength = 2000
+	MaxNameLength        = 120 // demandeur et technicien assigné
 )
 
 // Incident est un incident informatique suivi par l'équipe.
@@ -32,6 +33,8 @@ type Incident struct {
 	Category    string    `json:"category"`
 	Priority    string    `json:"priority"`
 	Status      string    `json:"status"`
+	Requester   string    `json:"requester"` // demandeur (personne qui signale)
+	Assignee    string    `json:"assignee"`  // technicien assigné (texte libre)
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -57,6 +60,8 @@ func (in *Incident) Normalize() {
 	in.Category = strings.TrimSpace(in.Category)
 	in.Priority = strings.TrimSpace(in.Priority)
 	in.Status = strings.TrimSpace(in.Status)
+	in.Requester = strings.TrimSpace(in.Requester)
+	in.Assignee = strings.TrimSpace(in.Assignee)
 }
 
 // Validate vérifie les champs obligatoires et l'appartenance aux listes fermées.
@@ -88,6 +93,14 @@ func (in *Incident) Validate() error {
 	}
 	if !Contains(Statuses, in.Status) {
 		errs["status"] = "valeur autorisée : " + strings.Join(Statuses, ", ")
+	}
+
+	// Demandeur et technicien sont facultatifs, mais bornés.
+	if utf8.RuneCountInString(in.Requester) > MaxNameLength {
+		errs["requester"] = fmt.Sprintf("%d caractères maximum", MaxNameLength)
+	}
+	if utf8.RuneCountInString(in.Assignee) > MaxNameLength {
+		errs["assignee"] = fmt.Sprintf("%d caractères maximum", MaxNameLength)
 	}
 
 	if len(errs) > 0 {
