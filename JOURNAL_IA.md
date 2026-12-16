@@ -204,3 +204,37 @@ au `curl` / navigateur avant chaque fusion.
 **Point d'attention** : le README publié ne contient plus les sections « Utilisation
 de l'IA » et « Difficulté rencontrée avec l'IA » (retirées manuellement) ; le présent
 journal garde tout le détail. À remettre dans le README si l'énoncé l'exige.
+
+---
+
+## 8. 16/12 — rapprochement avec GLPI
+
+**Contexte** : le formateur a comparé l'outil au ticketing GLPI ; j'ai demandé
+d'aller dans cette direction en tenant compte de ses remarques.
+
+**Ce qui a été ajouté** (lot 4, PR #17, issue #16) :
+
+- **Demandeur** et **technicien assigné** (`requester`, `assignee`) : deux champs
+  texte facultatifs, affichés sous le titre de l'incident.
+- **Suivi horodaté** : table `followups`, commentaires avec auteur (nom de la
+  session, jamais celui envoyé par le client), date, contenu ; consultation par
+  tous, ajout par Admin/RSSI uniquement.
+- **Migration** : les bases existantes reçoivent `requester`/`assignee` via un
+  `ALTER TABLE` conditionnel (`PRAGMA table_info`), vérifié par un test qui crée
+  une base à l'ancien schéma puis l'ouvre.
+- Cascade: `ON DELETE CASCADE` + pragma `foreign_keys=1` pour que supprimer un
+  incident supprime ses suivis (vérifié : 0 orphelin).
+
+**Décisions**
+
+- L'auteur d'un commentaire vient de la session, pas du corps JSON : un client ne
+  peut pas signer un commentaire du nom d'un autre.
+- Demandeur/assigné restent du **texte libre**, pas des comptes : pas de
+  notifications ni de file d'attente par technicien. L'inventaire du parc, la base
+  de connaissances et les notifications mail de GLPI n'ont pas été repris (hors
+  des 4 h et du socle demandé).
+
+**Erreur de l'IA** : le premier jet du dialog de suivi masquait toute la
+`<form>` pour la DSI, donc aussi le bouton « Fermer ». Repéré en relisant le code
+avant le test navigateur ; corrigé en masquant seulement la zone de texte et le
+bouton « Ajouter » (le bouton « Fermer » reste visible).
